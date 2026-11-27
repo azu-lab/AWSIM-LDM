@@ -1,0 +1,61 @@
+name: eval1
+request: eval1
+evaluation: 1
+kind: load
+policy:
+  invalid: mark
+  max_retries: 3
+
+defaults:
+  repeats: 1
+  ldm_reset: true
+  sites_from: experiments/configs/scenarios/S1.json
+  awsim_seed: 33
+  rosbag: false
+  request_unit: {size_model: cpm, pad_objects: 0}
+  run:
+    measure_cycles: 1200
+    measure_wall_s: 240
+    ns3_cpus: "10,11"
+    other_cpus: "0-9,12-23"
+
+conditions:
+  - id: 1a_direct
+    link_mode: direct
+    matrix: {vehicles: [10, 40, 80, 160]}
+  - id: 1a_passthrough
+    link_mode: passthrough
+    matrix: {vehicles: [10, 40, 80, 160]}
+  - id: 1a_wifi
+    link_mode: ns3
+    ns3: {tech: wifi, site: rsu, nBg: 25, bgBytes: 600}
+    matrix: {vehicles: [10, 40, 80, 160]}
+  - id: 1a_nr
+    link_mode: ns3
+    ns3: {tech: nr, site: bs_150, nBg: 5}
+    matrix: {vehicles: [10, 40, 80, 160]}
+  - id: 1a_lte
+    link_mode: ns3
+    ns3: {tech: lte, site: bs_150, nBg: 20}
+    matrix: {vehicles: [10, 40, 80, 160]}
+
+  - id: 1b_direct
+    link_mode: direct
+    repeats: 3
+    awsim_seed: [33, 34, 35]
+    run: {measure_cycles: 3000, measure_wall_s: 300, load_timeout: 600}
+    matrix: {vehicles: [160, 240]}
+  - id: 1b_wifi
+    link_mode: ns3
+    ns3: {tech: wifi, site: rsu, nBg: 25, bgBytes: 600}
+    repeats: 3
+    awsim_seed: [33, 34, 35]
+    run: {measure_cycles: 3000, measure_wall_s: 300, load_timeout: 600}
+    matrix: {vehicles: [160, 240]}
+  - id: 1b_nr
+    link_mode: ns3
+    ns3: {tech: nr, site: bs_150, nBg: 5}
+    repeats: 3
+    awsim_seed: [33, 34, 35]
+    run: {measure_cycles: 3000, measure_wall_s: 300, load_timeout: 600}
+    matrix: {vehicles: [160, 240]}

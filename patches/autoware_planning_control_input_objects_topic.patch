@@ -1,0 +1,309 @@
+diff --git a/launcher/autoware_launch/autoware_launch/launch/autoware.launch.xml b/launcher/autoware_launch/autoware_launch/launch/autoware.launch.xml
+index d282b756..29b420cb 100644
+--- a/launcher/autoware_launch/autoware_launch/launch/autoware.launch.xml
++++ b/launcher/autoware_launch/autoware_launch/launch/autoware.launch.xml
+@@ -46,6 +46,8 @@
+   <!-- Perception -->
+   <arg name="perception_mode" default="lidar" description="select perception mode. camera_lidar_radar_fusion, camera_lidar_fusion, lidar_radar_fusion, lidar, radar"/>
+   <arg name="traffic_light_recognition/use_high_accuracy_detection" default="true" description="enable to use high accuracy detection for traffic light recognition"/>
++  <arg name="planning_input_objects_topic_name" default="/perception/object_recognition/objects" description="objects topic read by planning"/>
++  <arg name="control_input_objects_topic_name" default="/perception/object_recognition/objects" description="objects topic read by control"/>
+   <!-- Auto mode setting-->
+   <arg name="enable_all_modules_auto_mode" default="false" description="enable all module's auto mode"/>
+   <arg name="is_simulation" default="false" description="Autoware's behavior will change depending on whether this is a simulation or not."/>
+@@ -110,6 +112,7 @@
+   <group if="$(var launch_planning)">
+     <include file="$(find-pkg-share autoware_launch)/launch/components/tier4_planning_component.launch.xml">
+       <arg name="module_preset" value="$(var planning_module_preset)"/>
++      <arg name="planning_input_objects_topic_name" value="$(var planning_input_objects_topic_name)"/>
+       <arg name="enable_all_modules_auto_mode" value="$(var enable_all_modules_auto_mode)"/>
+       <arg name="is_simulation" value="$(var is_simulation)"/>
+       <arg name="use_sim_time" value="$(var use_sim_time)"/>
+@@ -121,6 +124,7 @@
+   <group if="$(var launch_control)">
+     <include file="$(find-pkg-share autoware_launch)/launch/components/tier4_control_component.launch.xml">
+       <arg name="module_preset" value="$(var control_module_preset)"/>
++      <arg name="control_input_objects_topic_name" value="$(var control_input_objects_topic_name)"/>
+       <arg name="use_sim_time" value="$(var use_sim_time)"/>
+       <arg name="vehicle_model" value="$(var vehicle_model)"/>
+     </include>
+diff --git a/launcher/autoware_launch/autoware_launch/launch/components/tier4_control_component.launch.xml b/launcher/autoware_launch/autoware_launch/launch/components/tier4_control_component.launch.xml
+index 801400fb..24ece37c 100644
+--- a/launcher/autoware_launch/autoware_launch/launch/components/tier4_control_component.launch.xml
++++ b/launcher/autoware_launch/autoware_launch/launch/components/tier4_control_component.launch.xml
+@@ -10,6 +10,7 @@
+   <arg name="use_aeb_autoware_state_check" default="true"/>
+   <arg name="use_sim_time" default="false"/>
+   <arg name="vehicle_model" default="sample_vehicle"/>
++  <arg name="control_input_objects_topic_name" default="/perception/object_recognition/objects"/>
+ 
+   <!-- Global parameters -->
+   <group scoped="false">
+@@ -39,6 +40,7 @@
+     <arg name="lateral_controller_mode" value="$(var lateral_controller_mode)"/>
+     <arg name="longitudinal_controller_mode" value="$(var longitudinal_controller_mode)"/>
+     <arg name="check_external_emergency_heartbeat" value="$(var check_external_emergency_heartbeat)"/>
++    <arg name="input_objects_topic_name" value="$(var control_input_objects_topic_name)"/>
+ 
+     <!-- common param path -->
+     <arg name="nearest_search_param_path" value="$(find-pkg-share autoware_launch)/config/control/common/nearest_search.param.yaml"/>
+diff --git a/launcher/autoware_launch/autoware_launch/launch/components/tier4_planning_component.launch.xml b/launcher/autoware_launch/autoware_launch/launch/components/tier4_planning_component.launch.xml
+index 2eeaf4a8..17f50a57 100644
+--- a/launcher/autoware_launch/autoware_launch/launch/components/tier4_planning_component.launch.xml
++++ b/launcher/autoware_launch/autoware_launch/launch/components/tier4_planning_component.launch.xml
+@@ -6,6 +6,7 @@
+   <arg name="is_simulation" default="false"/>
+   <arg name="use_sim_time" default="false"/>
+   <arg name="vehicle_model" default="sample_vehicle"/>
++  <arg name="planning_input_objects_topic_name" default="/perception/object_recognition/objects"/>
+ 
+   <!-- Global parameters -->
+   <group scoped="false">
+@@ -22,6 +23,7 @@
+     <arg name="pointcloud_container_name" value="$(var pointcloud_container_name)"/>
+     <arg name="enable_all_modules_auto_mode" value="$(var enable_all_modules_auto_mode)"/>
+     <arg name="is_simulation" value="$(var is_simulation)"/>
++    <arg name="input_objects_topic_name" value="$(var planning_input_objects_topic_name)"/>
+ 
+     <!-- common -->
+     <arg name="common_config_path" value="$(find-pkg-share autoware_launch)/config/planning/scenario_planning/common"/>
+diff --git a/launcher/autoware_launch/autoware_launch/launch/e2e_simulator.launch.xml b/launcher/autoware_launch/autoware_launch/launch/e2e_simulator.launch.xml
+index 1640eab5..70e733ee 100644
+--- a/launcher/autoware_launch/autoware_launch/launch/e2e_simulator.launch.xml
++++ b/launcher/autoware_launch/autoware_launch/launch/e2e_simulator.launch.xml
+@@ -27,6 +27,8 @@
+   <arg name="pointcloud_map_file" default="pointcloud_map.pcd" description="pointcloud map file name"/>
+   <!-- Perception -->
+   <arg name="traffic_light_namespace" default="[traffic_light]" description="traffic light recognition namespace"/>
++  <arg name="planning_input_objects_topic_name" default="/perception/object_recognition/objects" description="objects topic read by planning"/>
++  <arg name="control_input_objects_topic_name" default="/perception/object_recognition/objects" description="objects topic read by control"/>
+   <!-- Control -->
+   <!-- Vehicle -->
+   <arg name="launch_vehicle_interface" default="false"/>
+@@ -77,6 +79,8 @@
+       <!-- Perception-->
+       <arg name="traffic_light_recognition/use_high_accuracy_detection" value="false"/>
+       <arg name="traffic_light_recognition/camera_namespaces" value="$(var traffic_light_namespace)"/>
++      <arg name="planning_input_objects_topic_name" value="$(var planning_input_objects_topic_name)"/>
++      <arg name="control_input_objects_topic_name" value="$(var control_input_objects_topic_name)"/>
+       <!-- Tools -->
+       <arg name="rviz" value="$(var rviz)"/>
+       <arg name="rviz_config" value="$(var rviz_config)"/>
+diff --git a/universe/autoware_universe/launch/tier4_control_launch/launch/control.launch.xml b/universe/autoware_universe/launch/tier4_control_launch/launch/control.launch.xml
+index d04fa8f235..aec83653cc 100644
+--- a/universe/autoware_universe/launch/tier4_control_launch/launch/control.launch.xml
++++ b/universe/autoware_universe/launch/tier4_control_launch/launch/control.launch.xml
+@@ -4,6 +4,7 @@
+   <arg name="lateral_controller_mode"/>
+   <arg name="longitudinal_controller_mode"/>
+   <arg name="check_external_emergency_heartbeat"/>
++  <arg name="input_objects_topic_name" default="/perception/object_recognition/objects" description="objects topic read by the planning (or control) modules"/>
+ 
+   <!-- external cmd selector and converter -->
+   <arg name="launch_external_cmd_selector" default="true"/>
+@@ -220,7 +221,7 @@
+             <remap from="~/input/pointcloud" to="/perception/obstacle_segmentation/pointcloud"/>
+             <remap from="~/input/velocity" to="/vehicle/status/velocity_status"/>
+             <remap from="~/input/imu" to="/sensing/imu/imu_data"/>
+-            <remap from="~/input/objects" to="/perception/object_recognition/objects"/>
++            <remap from="~/input/objects" to="$(var input_objects_topic_name)"/>
+             <remap from="~/input/predicted_trajectory" to="/control/trajectory_follower/lateral/predicted_trajectory"/>
+             <param from="$(var aeb_param_path)"/>
+             <param name="check_autoware_state" value="$(var use_aeb_autoware_state_check)"/>
+@@ -235,7 +236,7 @@
+           <composable_node pkg="autoware_collision_detector" plugin="autoware::collision_detector::CollisionDetectorNode" name="collision_detector">
+             <remap from="~/input/odometry" to="/localization/kinematic_state"/>
+             <remap from="~/input/pointcloud" to="/perception/obstacle_segmentation/pointcloud"/>
+-            <remap from="~/input/objects" to="/perception/object_recognition/objects"/>
++            <remap from="~/input/objects" to="$(var input_objects_topic_name)"/>
+             <param from="$(var collision_detector_param_path)"/>
+           </composable_node>
+         </load_composable_node>
+@@ -261,7 +262,7 @@
+       <group if="$(var launch_predicted_path_checker)">
+         <load_composable_node target="/control/control_check_container">
+           <composable_node pkg="autoware_predicted_path_checker" plugin="autoware::predicted_path_checker::PredictedPathCheckerNode" name="predicted_path_checker">
+-            <remap from="~/input/objects" to="/perception/object_recognition/objects"/>
++            <remap from="~/input/objects" to="$(var input_objects_topic_name)"/>
+             <remap from="~/input/reference_trajectory" to="/planning/scenario_planning/trajectory"/>
+             <remap from="~/input/current_accel" to="/localization/acceleration"/>
+             <remap from="~/input/odometry" to="/localization/kinematic_state"/>
+diff --git a/universe/autoware_universe/launch/tier4_planning_launch/launch/planning.launch.xml b/universe/autoware_universe/launch/tier4_planning_launch/launch/planning.launch.xml
+index e71253c8a9..efcf892273 100644
+--- a/universe/autoware_universe/launch/tier4_planning_launch/launch/planning.launch.xml
++++ b/universe/autoware_universe/launch/tier4_planning_launch/launch/planning.launch.xml
+@@ -10,6 +10,7 @@
+   <!-- Auto mode setting-->
+   <arg name="enable_all_modules_auto_mode"/>
+   <arg name="is_simulation"/>
++  <arg name="input_objects_topic_name" default="/perception/object_recognition/objects" description="objects topic read by the planning (or control) modules"/>
+ 
+   <group>
+     <push-ros-namespace namespace="planning"/>
+@@ -27,6 +28,7 @@
+       <include file="$(find-pkg-share tier4_planning_launch)/launch/scenario_planning/scenario_planning.launch.xml">
+         <arg name="enable_all_modules_auto_mode" value="$(var enable_all_modules_auto_mode)"/>
+         <arg name="is_simulation" value="$(var is_simulation)"/>
++        <arg name="input_objects_topic_name" value="$(var input_objects_topic_name)"/>
+       </include>
+     </group>
+ 
+diff --git a/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving.launch.xml b/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving.launch.xml
+index 1ec74793b7..7625e3200e 100644
+--- a/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving.launch.xml
++++ b/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving.launch.xml
+@@ -1,6 +1,7 @@
+ <launch>
+   <arg name="enable_all_modules_auto_mode"/>
+   <arg name="is_simulation"/>
++  <arg name="input_objects_topic_name" default="/perception/object_recognition/objects" description="objects topic read by the planning (or control) modules"/>
+ 
+   <!-- lane_driving scenario -->
+   <group>
+@@ -13,6 +14,7 @@
+           <arg name="container_type" value="component_container_mt"/>
+           <arg name="enable_all_modules_auto_mode" value="$(var enable_all_modules_auto_mode)"/>
+           <arg name="is_simulation" value="$(var is_simulation)"/>
++          <arg name="input_objects_topic_name" value="$(var input_objects_topic_name)"/>
+           <!-- This condition should be true if run_out module is enabled and its detection method is Points -->
+           <arg name="launch_compare_map_pipeline" value="false"/>
+         </include>
+@@ -25,6 +27,7 @@
+       <group>
+         <include file="$(find-pkg-share tier4_planning_launch)/launch/scenario_planning/lane_driving/motion_planning/motion_planning.launch.xml">
+           <arg name="container_type" value="component_container_mt"/>
++          <arg name="input_objects_topic_name" value="$(var input_objects_topic_name)"/>
+         </include>
+       </group>
+     </group>
+diff --git a/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving/behavior_planning/behavior_planning.launch.xml b/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving/behavior_planning/behavior_planning.launch.xml
+index 1cc1411f8a..ee04affef3 100644
+--- a/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving/behavior_planning/behavior_planning.launch.xml
++++ b/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving/behavior_planning/behavior_planning.launch.xml
+@@ -6,6 +6,7 @@
+   <arg name="input_pointcloud_map_topic_name" default="/map/pointcloud_map"/>
+   <arg name="enable_all_modules_auto_mode"/>
+   <arg name="is_simulation"/>
++  <arg name="input_objects_topic_name" default="/perception/object_recognition/objects" description="objects topic read by the planning (or control) modules"/>
+ 
+   <arg name="behavior_path_planner_type" default="behavior_path_planner" description="'behavior_path_planner' or 'path_generator'"/>
+   <arg name="launch_static_obstacle_avoidance" default="true"/>
+@@ -177,7 +178,7 @@
+       <remap from="~/input/vector_map" to="$(var input_vector_map_topic_name)"/>
+       <remap from="~/input/vehicle_odometry" to="/localization/kinematic_state"/>
+       <remap from="~/input/accel" to="/localization/acceleration"/>
+-      <remap from="~/input/dynamic_objects" to="/perception/object_recognition/objects"/>
++      <remap from="~/input/dynamic_objects" to="$(var input_objects_topic_name)"/>
+       <remap from="~/input/no_ground_pointcloud" to="/perception/obstacle_segmentation/pointcloud"/>
+       <remap from="~/input/compare_map_filtered_pointcloud" to="compare_map_filtered/pointcloud"/>
+       <remap from="~/input/vector_map_inside_area_filtered_pointcloud" to="vector_map_inside_area_filtered/pointcloud"/>
+@@ -224,7 +225,7 @@
+       <composable_node pkg="autoware_behavior_path_planner" plugin="autoware::behavior_path_planner::BehaviorPathPlannerNode" name="behavior_path_planner" namespace="">
+         <remap from="~/input/route" to="$(var input_route_topic_name)"/>
+         <remap from="~/input/vector_map" to="$(var input_vector_map_topic_name)"/>
+-        <remap from="~/input/perception" to="/perception/object_recognition/objects"/>
++        <remap from="~/input/perception" to="$(var input_objects_topic_name)"/>
+         <remap from="~/input/occupancy_grid_map" to="/perception/occupancy_grid_map/map"/>
+         <remap from="~/input/costmap" to="/planning/scenario_planning/parking/costmap_generator/occupancy_grid"/>
+         <remap from="~/input/traffic_signals" to="$(var input_traffic_light_topic_name)"/>
+diff --git a/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving/motion_planning/motion_planning.launch.xml b/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving/motion_planning/motion_planning.launch.xml
+index 93ed9d2e4d..4efd6bda57 100644
+--- a/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving/motion_planning/motion_planning.launch.xml
++++ b/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/lane_driving/motion_planning/motion_planning.launch.xml
+@@ -1,4 +1,5 @@
+ <launch>
++  <arg name="input_objects_topic_name" default="/perception/object_recognition/objects" description="objects topic read by the planning (or control) modules"/>
+   <arg name="interface_input_topic" default="/planning/scenario_planning/lane_driving/behavior_planning/path"/>
+   <arg name="interface_output_topic" default="/planning/scenario_planning/lane_driving/trajectory"/>
+ 
+@@ -113,7 +114,7 @@
+           <!-- topic remap -->
+           <remap from="~/input/path" to="path_smoother/path"/>
+           <remap from="~/input/odometry" to="/localization/kinematic_state"/>
+-          <remap from="~/input/objects" to="/perception/object_recognition/objects"/>
++          <remap from="~/input/objects" to="$(var input_objects_topic_name)"/>
+           <remap from="~/output/path" to="path_optimizer/trajectory"/>
+           <!-- params -->
+           <param from="$(var common_param_path)"/>
+@@ -160,7 +161,7 @@
+         <remap from="~/input/vector_map" to="/map/vector_map"/>
+         <remap from="~/input/vehicle_odometry" to="/localization/kinematic_state"/>
+         <remap from="~/input/accel" to="/localization/acceleration"/>
+-        <remap from="~/input/dynamic_objects" to="/perception/object_recognition/objects"/>
++        <remap from="~/input/dynamic_objects" to="$(var input_objects_topic_name)"/>
+         <remap from="~/input/no_ground_pointcloud" to="/perception/obstacle_segmentation/pointcloud"/>
+         <remap from="~/input/traffic_signals" to="/perception/traffic_light_recognition/traffic_signals"/>
+         <remap from="~/input/virtual_traffic_light_states" to="/perception/virtual_traffic_light_states"/>
+@@ -201,7 +202,7 @@
+           <remap from="~/input/trajectory" to="motion_velocity_planner/trajectory"/>
+           <remap from="~/input/odometry" to="/localization/kinematic_state"/>
+           <remap from="~/input/acceleration" to="/localization/acceleration"/>
+-          <remap from="~/input/objects" to="/perception/object_recognition/objects"/>
++          <remap from="~/input/objects" to="$(var input_objects_topic_name)"/>
+           <remap from="~/input/pointcloud" to="/perception/obstacle_segmentation/pointcloud"/>
+           <remap from="~/output/trajectory" to="$(var interface_output_topic)"/>
+           <remap from="~/output/stop_reasons" to="/planning/scenario_planning/status/stop_reasons"/>
+@@ -226,7 +227,7 @@
+           <remap from="~/input/odometry" to="/localization/kinematic_state"/>
+           <remap from="~/input/acceleration" to="/localization/acceleration"/>
+           <remap from="~/input/pointcloud" to="/perception/obstacle_segmentation/pointcloud"/>
+-          <remap from="~/input/objects" to="/perception/object_recognition/objects"/>
++          <remap from="~/input/objects" to="$(var input_objects_topic_name)"/>
+           <remap from="~/output/trajectory" to="$(var interface_output_topic)"/>
+           <remap from="~/output/stop_reasons" to="/planning/scenario_planning/status/stop_reasons"/>
+           <remap from="~/output/max_velocity" to="/planning/scenario_planning/max_velocity_candidates"/>
+@@ -262,7 +263,7 @@
+       <composable_node pkg="autoware_surround_obstacle_checker" plugin="autoware::surround_obstacle_checker::SurroundObstacleCheckerNode" name="surround_obstacle_checker" namespace="">
+         <!-- topic remap -->
+         <remap from="~/input/odometry" to="/localization/kinematic_state"/>
+-        <remap from="~/input/objects" to="/perception/object_recognition/objects"/>
++        <remap from="~/input/objects" to="$(var input_objects_topic_name)"/>
+         <remap from="~/input/pointcloud" to="/perception/obstacle_segmentation/pointcloud"/>
+         <remap from="~/output/max_velocity" to="/planning/scenario_planning/max_velocity_candidates"/>
+         <remap from="~/output/velocity_limit_clear_command" to="/planning/scenario_planning/clear_velocity_limit"/>
+diff --git a/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/parking.launch.xml b/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/parking.launch.xml
+index 1daeebe87d..2c8e59dcc8 100644
+--- a/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/parking.launch.xml
++++ b/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/parking.launch.xml
+@@ -1,4 +1,5 @@
+ <launch>
++  <arg name="input_objects_topic_name" default="/perception/object_recognition/objects" description="objects topic read by the planning (or control) modules"/>
+   <!-- parking scenario -->
+   <group if="$(var launch_parking_module)">
+     <push-ros-namespace namespace="parking"/>
+@@ -6,7 +7,7 @@
+     <node_container pkg="rclcpp_components" exec="$(var container_type)" name="parking_container" namespace="" output="screen">
+       <composable_node pkg="autoware_costmap_generator" plugin="autoware::costmap_generator::CostmapGenerator" name="costmap_generator" namespace="">
+         <!-- topic remap -->
+-        <remap from="~/input/objects" to="/perception/object_recognition/objects"/>
++        <remap from="~/input/objects" to="$(var input_objects_topic_name)"/>
+         <remap from="~/input/points_no_ground" to="/perception/obstacle_segmentation/pointcloud"/>
+         <remap from="~/input/vector_map" to="/map/vector_map"/>
+         <remap from="~/input/scenario" to="/planning/scenario_planning/scenario"/>
+diff --git a/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/scenario_planning.launch.xml b/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/scenario_planning.launch.xml
+index d90515f6cb..350e8e5d08 100644
+--- a/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/scenario_planning.launch.xml
++++ b/universe/autoware_universe/launch/tier4_planning_launch/launch/scenario_planning/scenario_planning.launch.xml
+@@ -1,6 +1,7 @@
+ <launch>
+   <arg name="enable_all_modules_auto_mode"/>
+   <arg name="is_simulation"/>
++  <arg name="input_objects_topic_name" default="/perception/object_recognition/objects" description="objects topic read by the planning (or control) modules"/>
+   <!-- scenario selector -->
+   <group>
+     <include file="$(find-pkg-share autoware_scenario_selector)/launch/scenario_selector.launch.xml">
+@@ -56,12 +57,14 @@
+       <include file="$(find-pkg-share tier4_planning_launch)/launch/scenario_planning/lane_driving.launch.xml">
+         <arg name="enable_all_modules_auto_mode" value="$(var enable_all_modules_auto_mode)"/>
+         <arg name="is_simulation" value="$(var is_simulation)"/>
++        <arg name="input_objects_topic_name" value="$(var input_objects_topic_name)"/>
+       </include>
+     </group>
+     <!-- parking -->
+     <group>
+       <include file="$(find-pkg-share tier4_planning_launch)/launch/scenario_planning/parking.launch.xml">
+         <arg name="container_type" value="component_container_mt"/>
++        <arg name="input_objects_topic_name" value="$(var input_objects_topic_name)"/>
+       </include>
+     </group>
+   </group>

@@ -1,0 +1,3756 @@
+diff --git a/Assets/Awsim/Scenes/AutowareSimulationDemo/AutowareSimulationDemo.cs b/Assets/Awsim/Scenes/AutowareSimulationDemo/AutowareSimulationDemo.cs
+index 6627b6b90020249e887bb7c80e6a28483838c6a6..584d7caefc608cc80b0f629ee962de374e7873b0 100644
+--- a/Assets/Awsim/Scenes/AutowareSimulationDemo/AutowareSimulationDemo.cs
++++ b/Assets/Awsim/Scenes/AutowareSimulationDemo/AutowareSimulationDemo.cs
+@@ -13,6 +13,7 @@
+ // limitations under the License.
+ 
+ using System;
++using Unity.Profiling;
+ using UnityEngine;
+ using Awsim.Common;
+ using Awsim.UI;
+@@ -147,8 +148,14 @@ namespace Awsim.Scene.AutowareSimulationDemo
+             _awsimCanvas.Initialize();
+         }
+ 
++        static readonly ProfilerMarker s_Update = new ProfilerMarker("AutowareSimulationDemo.Update");
++        static readonly ProfilerMarker s_FixedUpdate = new ProfilerMarker("AutowareSimulationDemo.FixedUpdate");
++        static readonly ProfilerMarker s_PedestriansFixedUpdate = new ProfilerMarker("AutowareSimulationDemo.PedestriansFixedUpdate");
++        static readonly ProfilerMarker s_EgoFixedUpdate = new ProfilerMarker("AutowareSimulationDemo.EgoFixedUpdate");
++
+         void Update()
+         {
++            using var whole = s_Update.Auto();
+             // Update clock.
+             _clockPublisher.OnUpdate();
+ 
+@@ -173,17 +180,22 @@ namespace Awsim.Scene.AutowareSimulationDemo
+ 
+         void FixedUpdate()
+         {
++            using var whole = s_FixedUpdate.Auto();
+             // Fixed update traffic.
+             _trafficSimulator.OnFixedUpdate();
+ 
++            s_PedestriansFixedUpdate.Begin();
+             foreach (var e in _simplePedestrianWalkerControllers)
+                 e.OnFixedUpdate();
++            s_PedestriansFixedUpdate.End();
+ 
+             _awsimRvizPluginsClient.OnFixedUpdate();
+ 
+             // Fixed update ego vehicle.
++            s_EgoFixedUpdate.Begin();
+             if (_egoVehicle != null)
+                 _egoVehicle.OnFixedUpdate();
++            s_EgoFixedUpdate.End();
+ 
+             if (_useV2i)
+                 _v2i.OnFixedUpdate();
+diff --git a/Assets/Awsim/Scripts/Editor/SimLdm.meta b/Assets/Awsim/Scripts/Editor/SimLdm.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b97aaedcb7e20f23efc8b93336bd0193a36a7f7
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Editor/SimLdm.meta
+@@ -0,0 +1,8 @@
++fileFormatVersion: 2
++guid: 0fcf1f71727db6e409a4ba883766a099
++folderAsset: yes
++DefaultImporter:
++  externalObjects: {}
++  userData: 
++  assetBundleName: 
++  assetBundleVariant: 
+diff --git a/Assets/Awsim/Scripts/Editor/SimLdm/SimLdmBuild.cs b/Assets/Awsim/Scripts/Editor/SimLdm/SimLdmBuild.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f72cc35318930ce618c4408e6f9afd3c349ecfa7
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Editor/SimLdm/SimLdmBuild.cs
+@@ -0,0 +1,69 @@
++using System;
++using System.IO;
++using UnityEditor;
++using UnityEditor.Build.Reporting;
++using UnityEngine;
++
++namespace Awsim.Usecase.SimLdm.Editor
++{
++    public static class SimLdmBuild
++    {
++        const string ScenePath = "Assets/Awsim/Scenes/AutowareSimulationDemo.unity";
++        const string DefaultOutput = "Build/SimLdm/AWSIM.x86_64";
++        const string OutputArg = "-simLdmBuildOutput";
++        const string DevelopmentArg = "-simLdmDevelopment";
++        const string OptimizeScriptsArg = "-simLdmOptimizeScripts";
++        const string CscRspPath = "Assets/csc.rsp";
++
++        [MenuItem("AWSIM/SIM-LDM/Build Linux Player")]
++        public static void BuildLinuxPlayer()
++        {
++            var options = new BuildPlayerOptions
++            {
++                scenes = new[] { ScenePath },
++                locationPathName = GetArg(OutputArg) ?? DefaultOutput,
++                target = BuildTarget.StandaloneLinux64,
++                options = HasArg(DevelopmentArg) ? BuildOptions.Development : BuildOptions.None,
++            };
++            string originalRsp = null;
++            if (HasArg(OptimizeScriptsArg))
++            {
++                originalRsp = File.Exists(CscRspPath) ? File.ReadAllText(CscRspPath) : "";
++                File.WriteAllText(CscRspPath, originalRsp.TrimEnd('\n') + "\n-optimize+\n");
++                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
++            }
++            BuildReport report;
++            try
++            {
++                report = BuildPipeline.BuildPlayer(options);
++            }
++            finally
++            {
++                if (originalRsp != null)
++                {
++                    File.WriteAllText(CscRspPath, originalRsp);
++                    AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
++                }
++            }
++            Debug.Log($"[SimLdm] build {report.summary.result}: {options.locationPathName} options={options.options} " +
++                      $"optimize_scripts={originalRsp != null} " +
++                      $"({report.summary.totalSize / (1024 * 1024)} MB, {report.summary.totalTime})");
++            if (Application.isBatchMode && report.summary.result != BuildResult.Succeeded)
++                EditorApplication.Exit(1);
++        }
++
++        static bool HasArg(string name)
++        {
++            return Array.IndexOf(Environment.GetCommandLineArgs(), name) >= 0;
++        }
++
++        static string GetArg(string name)
++        {
++            var args = Environment.GetCommandLineArgs();
++            for (int i = 0; i < args.Length - 1; i++)
++                if (args[i] == name)
++                    return args[i + 1];
++            return null;
++        }
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Editor/SimLdm/SimLdmBuild.cs.meta b/Assets/Awsim/Scripts/Editor/SimLdm/SimLdmBuild.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5233b4129963482a1d2ed160935ea93127e2707
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Editor/SimLdm/SimLdmBuild.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: edf14810622264114951b63c4bac8990
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm.meta b/Assets/Awsim/Scripts/Usecase/SimLdm.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..6d702a85c26f78c1fb2b9626671f87529ae2b86d
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm.meta
+@@ -0,0 +1,8 @@
++fileFormatVersion: 2
++guid: 6be53c82a9e14b80dab6ee39ecedcec5
++folderAsset: yes
++DefaultImporter:
++  externalObjects: {}
++  userData: 
++  assetBundleName: 
++  assetBundleVariant: 
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBackgroundPedestrians.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBackgroundPedestrians.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa9dc6681c62d24f52e6eaef043e7f9f64a834a4
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBackgroundPedestrians.cs
+@@ -0,0 +1,444 @@
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using System.Linq;
++using Awsim.Common;
++using Awsim.Entity;
++using Awsim.Usecase.TrafficSimulation;
++using UnityEngine;
++
++namespace Awsim.Usecase.SimLdm
++{
++    [DefaultExecutionOrder(1)]
++    public class SimLdmBackgroundPedestrians : MonoBehaviour
++    {
++        const float GroundSearchHeight = 3f;
++        const float GroundSearchDistance = 10f;
++        const float TurnSec = 0.5f;
++        const float TurnDegPerSec = 360f;
++        const double PathStepM = 0.5;
++        const double EgoOffPathM = 5.0;
++
++        enum Phase { Before, Curb, Walk, Turn }
++
++        class Walker
++        {
++            public int Index;
++            public uint Id;
++            public SimLdmBackgroundPedestrianConfig Config;
++            public Pedestrian Pedestrian;
++            public Vector3[] Curbs;
++            public Quaternion[] Facing;
++            public double[][] Crosswalk;
++            public double CrosswalkX, CrosswalkY, CrosswalkReach;
++            public Phase Phase = Phase.Before;
++            public int At;
++            public Vector3 Position;
++            public Quaternion Rotation;
++            public float Elapsed;
++            public double CurbSince;
++            public bool Waiting;
++            public Blocker LastBlocker;
++        }
++
++        class Blocker
++        {
++            public string Entity;
++            public uint Id;
++            public double EtaSec;
++            public double DistanceM;
++            public double Speed;
++        }
++
++        readonly List<Walker> _walkers = new List<Walker>();
++        TrafficSimulator _trafficSimulator;
++        AccelVehicle _ego;
++        Transform _egoTransform;
++        float _egoFrontM;
++        float _egoRearM;
++        float _egoWidthM;
++        double[][] _egoPath = new double[0][];
++        double[] _egoPathS = new double[0];
++        int _egoIndex = -1;
++        double _mgrsX;
++        double _mgrsY;
++        CsvLog _log;
++
++        public IEnumerable<Pedestrian> Pedestrians => _walkers.Select(w => w.Pedestrian);
++
++        public void Initialize(IReadOnlyList<SimLdmBackgroundPedestrianConfig> configs, IReadOnlyList<SimLdmPoint> egoPath,
++                               TrafficSimulator trafficSimulator, SimLdmScenarioActors scenarioActors, string logDir)
++        {
++            _trafficSimulator = trafficSimulator;
++            _egoFrontM = configs.Count > 0 ? configs[0].EgoFrontM : 0f;
++            _egoRearM = configs.Count > 0 ? configs[0].EgoRearM : 0f;
++            _egoWidthM = configs.Count > 0 ? configs[0].EgoWidthM : 0f;
++            var egoVehicle = FindFirstObjectByType<Awsim.Scene.AutowareSimulationDemo.EgoVehicle>();
++            if (egoVehicle != null)
++            {
++                _ego = egoVehicle.Vehicle;
++                _egoTransform = _ego.transform;
++            }
++            else
++                Debug.LogError("[SimLdm] no EgoVehicle in the scene; background pedestrians do not wait for the ego vehicle");
++            var mgrs = MgrsPosition.Instance.Mgrs.Position;
++            _mgrsX = mgrs.x;
++            _mgrsY = mgrs.y;
++            if (egoPath != null && egoPath.Count >= 2)
++            {
++                _egoPath = egoPath.Select(p => new[] { p.X - _mgrsX, p.Y - _mgrsY }).ToArray();
++                _egoPathS = new double[_egoPath.Length];
++                for (int i = 1; i < _egoPath.Length; i++)
++                    _egoPathS[i] = _egoPathS[i - 1] + Distance(_egoPath[i - 1], _egoPath[i]);
++            }
++            else if (configs.Any(c => c.WaitEtaSec > 0f))
++                Debug.LogWarning("[SimLdm] background pedestrians have no EgoPath; the ego vehicle is assumed to go straight");
++            var scenePedestrians = FindObjectsByType<Pedestrian>(FindObjectsSortMode.None)
++                .Where(e => e.GetComponent<SimplePedestrianWalkerController>() != null).OrderBy(e => e.name).ToList();
++            for (int i = 0; i < configs.Count; i++)
++            {
++                var config = configs[i];
++                var template = scenePedestrians.FirstOrDefault(e => e.name.StartsWith(config.Prefab));
++                if (template == null)
++                {
++                    Debug.LogError($"[SimLdm] background pedestrian {i}: no scene pedestrian with a walker named '{config.Prefab}' " +
++                                   $"(available: {string.Join(", ", scenePedestrians.Select(e => e.name))})");
++                    continue;
++                }
++                Vector3 origin = Ros2Utility.Ros2ToUnityPosition(new Vector3((float)(config.X - mgrs.x), (float)(config.Y - mgrs.y), (float)(config.Z - mgrs.z)));
++                if (Physics.Raycast(origin + Vector3.up * GroundSearchHeight, Vector3.down, out var hit,
++                                    GroundSearchDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
++                    origin.y = hit.point.y;
++                else
++                    Debug.LogWarning($"[SimLdm] background pedestrian {i}: no ground below {origin}; placed at the given height");
++                var rotation = Quaternion.Euler(0f, -(float)config.YawDeg, 0f);
++
++                var pedestrian = Instantiate(template, origin, rotation, transform);
++                var original = pedestrian.GetComponent<SimplePedestrianWalkerController>();
++                if (original != null)
++                    Destroy(original);
++                pedestrian.name = $"zz_SimLdmBackground_{i:D2}_{template.name}";
++                pedestrian.Initialize();
++                pedestrian.PoseInput = new Pose(origin, rotation);
++
++                var walker = new Walker { Index = i, Config = config, Pedestrian = pedestrian, Position = origin, Rotation = rotation };
++                Vector3 far = origin + rotation * Vector3.forward * (config.SpeedMps * config.DurationSec);
++                walker.Curbs = new[] { origin, far };
++                walker.Facing = new[] { rotation, rotation * Quaternion.Euler(0f, 180f, 0f) };
++                SetCrosswalk(walker);
++                _walkers.Add(walker);
++                Debug.Log($"[SimLdm] background pedestrian {pedestrian.name}: at ({config.X:F2}, {config.Y:F2}) yaw={config.YawDeg:F1} deg " +
++                          $"{config.DurationSec:F1} s at {config.SpeedMps:F2} m/s from t={config.StartDelaySec:F1} s, " +
++                          $"waits for vehicles within {config.WaitEtaSec:F1} s of a crosswalk of {walker.Crosswalk.Length} points");
++            }
++
++            var actorPedestrians = new HashSet<Pedestrian>(
++                scenarioActors != null ? scenarioActors.Actors.Where(a => a.Pedestrian != null).Select(a => a.Pedestrian) : Enumerable.Empty<Pedestrian>());
++            var ordered = FindObjectsByType<Pedestrian>(FindObjectsSortMode.None)
++                .Where(e => !actorPedestrians.Contains(e)).OrderBy(e => e.name).ToList();
++            foreach (var walker in _walkers)
++                walker.Id = SimLdmPedestrianManager.IdBase + (uint)ordered.IndexOf(walker.Pedestrian);
++
++            if (!string.IsNullOrEmpty(logDir) && _walkers.Count > 0)
++            {
++                Directory.CreateDirectory(logDir);
++                _log = new CsvLog(Path.Combine(logDir, "awsim_background_pedestrians.csv"),
++                    "t_sim_s,t_wall_us,index,id,event,curb,waited_s,blocker,blocker_id,blocker_eta_s,blocker_distance_m,blocker_speed");
++            }
++        }
++
++        void SetCrosswalk(Walker walker)
++        {
++            var points = walker.Config.Crosswalk ?? new List<SimLdmPoint>();
++            walker.Crosswalk = points.Select(p => new[] { p.X - _mgrsX, p.Y - _mgrsY }).ToArray();
++            if (walker.Crosswalk.Length < 3)
++            {
++                if (walker.Config.WaitEtaSec > 0f)
++                    Debug.LogError($"[SimLdm] background pedestrian {walker.Index}: WaitEtaSec needs a Crosswalk polygon; it never waits");
++                walker.Crosswalk = new double[0][];
++                return;
++            }
++            walker.CrosswalkX = walker.Crosswalk.Average(p => p[0]);
++            walker.CrosswalkY = walker.Crosswalk.Average(p => p[1]);
++            walker.CrosswalkReach = walker.Crosswalk.Max(p => Math.Sqrt((p[0] - walker.CrosswalkX) * (p[0] - walker.CrosswalkX) + (p[1] - walker.CrosswalkY) * (p[1] - walker.CrosswalkY)));
++        }
++
++        void FixedUpdate()
++        {
++            double now = Time.timeAsDouble;
++            float dt = Time.fixedDeltaTime;
++            var vehicles = ReadVehicles();
++            foreach (var walker in _walkers)
++            {
++                if (walker.Pedestrian == null)
++                    continue;
++                switch (walker.Phase)
++                {
++                    case Phase.Before:
++                        if (now >= walker.Config.StartDelaySec)
++                        {
++                            walker.Phase = Phase.Curb;
++                            walker.CurbSince = now;
++                            TryCross(walker, vehicles, now);
++                        }
++                        break;
++                    case Phase.Curb:
++                        TryCross(walker, vehicles, now);
++                        break;
++                    case Phase.Walk:
++                        walker.Elapsed += dt;
++                        int to = 1 - walker.At;
++                        float walked = Mathf.Min(walker.Elapsed, walker.Config.DurationSec) * walker.Config.SpeedMps;
++                        walker.Position = walker.Curbs[walker.At] + walker.Facing[walker.At] * Vector3.forward * walked;
++                        if (walker.Elapsed >= walker.Config.DurationSec)
++                        {
++                            walker.Position = walker.Curbs[to];
++                            walker.At = to;
++                            walker.Phase = Phase.Turn;
++                            walker.Elapsed = 0f;
++                        }
++                        break;
++                    case Phase.Turn:
++                        walker.Elapsed += dt;
++                        walker.Rotation *= Quaternion.AngleAxis(TurnDegPerSec * dt, Vector3.up);
++                        if (walker.Elapsed >= TurnSec)
++                        {
++                            walker.Rotation = walker.Facing[walker.At];
++                            walker.Phase = Phase.Curb;
++                            walker.CurbSince = now;
++                            TryCross(walker, vehicles, now);
++                        }
++                        break;
++                }
++                walker.Pedestrian.PoseInput = new Pose(walker.Position, walker.Rotation);
++                walker.Pedestrian.OnFixedUpdate();
++            }
++        }
++
++        void Update()
++        {
++            foreach (var walker in _walkers)
++                if (walker.Pedestrian != null)
++                    walker.Pedestrian.OnUpdate();
++        }
++
++        void TryCross(Walker walker, List<VehicleState> vehicles, double now)
++        {
++            var blocker = walker.Config.WaitEtaSec > 0f && walker.Crosswalk.Length >= 3 ? FirstBlocker(walker, vehicles) : null;
++            if (blocker != null)
++            {
++                if (!walker.Waiting)
++                    Log(now, walker, "wait", 0.0, blocker);
++                walker.Waiting = true;
++                walker.LastBlocker = blocker;
++                return;
++            }
++            Log(now, walker, "cross", now - walker.CurbSince, walker.Waiting ? walker.LastBlocker : null);
++            walker.Waiting = false;
++            walker.LastBlocker = null;
++            walker.Phase = Phase.Walk;
++            walker.Elapsed = 0f;
++        }
++
++        struct VehicleState
++        {
++            public string Entity;
++            public uint Id;
++            public double X, Y, Yaw, Speed;
++            public double Front, Rear, HalfWidth;
++            public NpcVehicleInternalState Npc;
++        }
++
++        List<VehicleState> ReadVehicles()
++        {
++            var list = new List<VehicleState>();
++            if (_ego != null)
++            {
++                Vector3 p = Ros2Utility.UnityToRos2Position(_egoTransform.position);
++                list.Add(new VehicleState { Entity = "ego", Id = 0, X = p.x, Y = p.y, Yaw = -_egoTransform.eulerAngles.y * Mathf.Deg2Rad,
++                                            Speed = _ego.Speed, Front = _egoFrontM, Rear = _egoRearM, HalfWidth = _egoWidthM / 2f });
++                TrackEgo(p.x, p.y);
++            }
++            var states = _trafficSimulator != null ? _trafficSimulator.VehicleStates : null;
++            if (states != null)
++                foreach (var state in states)
++                {
++                    if (state == null || state.ShouldDespawn || state.Vehicle == null)
++                        continue;
++                    var t = state.Vehicle.NpcVehicle.transform;
++                    var bounds = state.Vehicle.NpcVehicle.Bounds;
++                    Vector3 size = Vector3.Scale(bounds.size, t.lossyScale);
++                    Vector3 c = Ros2Utility.UnityToRos2Position(t.TransformPoint(bounds.center));
++                    list.Add(new VehicleState { Entity = "vehicle", Id = state.Vehicle.Id, X = c.x, Y = c.y, Yaw = -t.eulerAngles.y * Mathf.Deg2Rad,
++                                                Speed = state.Speed, Front = size.z / 2f, Rear = size.z / 2f, HalfWidth = size.x / 2f, Npc = state });
++                }
++            return list;
++        }
++
++        void TrackEgo(double x, double y)
++        {
++            if (_egoPath.Length < 2)
++                return;
++            int lo = _egoIndex < 0 ? 0 : Math.Max(0, _egoIndex - 5);
++            int hi = _egoIndex < 0 ? _egoPath.Length - 1 : Math.Min(_egoPath.Length - 1, _egoIndex + 50);
++            double best = double.PositiveInfinity;
++            for (int i = lo; i < hi; i++)
++            {
++                double d = SegmentDistance(_egoPath[i], _egoPath[i + 1], x, y, out _);
++                if (d < best)
++                {
++                    best = d;
++                    _egoIndex = i;
++                }
++            }
++            if (best > EgoOffPathM)
++                _egoIndex = -1;
++        }
++
++        Blocker FirstBlocker(Walker walker, List<VehicleState> vehicles)
++        {
++            double horizon = walker.Config.WaitEtaSec;
++            Blocker best = null;
++            foreach (var v in vehicles)
++            {
++                if (OnCrosswalk(v, walker))
++                {
++                    best = new Blocker { Entity = v.Entity, Id = v.Id, EtaSec = 0.0, DistanceM = 0.0, Speed = v.Speed };
++                    break;
++                }
++                if (v.Speed < walker.Config.MinVehicleSpeedMps)
++                    continue;
++                double reach = v.Speed * horizon + v.Front;
++                double dx = v.X - walker.CrosswalkX, dy = v.Y - walker.CrosswalkY;
++                if (Math.Sqrt(dx * dx + dy * dy) > reach + walker.CrosswalkReach)
++                    continue;
++                double entry = EntryDistance(PathAhead(v, reach), walker.Crosswalk);
++                if (double.IsPositiveInfinity(entry))
++                    continue;
++                double distance = Math.Max(0.0, entry - v.Front);
++                double eta = distance / v.Speed;
++                if (eta < horizon && (best == null || eta < best.EtaSec))
++                    best = new Blocker { Entity = v.Entity, Id = v.Id, EtaSec = eta, DistanceM = distance, Speed = v.Speed };
++            }
++            return best;
++        }
++
++        static bool OnCrosswalk(VehicleState v, Walker walker)
++        {
++            double dx = v.X - walker.CrosswalkX, dy = v.Y - walker.CrosswalkY;
++            if (Math.Sqrt(dx * dx + dy * dy) > walker.CrosswalkReach + Math.Max(v.Front, v.Rear) + v.HalfWidth)
++                return false;
++            double c = Math.Cos(v.Yaw), s = Math.Sin(v.Yaw);
++            foreach (double side in new[] { -v.HalfWidth, 0.0, v.HalfWidth })
++                for (double along = -v.Rear; along <= v.Front + 1e-9; along += PathStepM)
++                    if (Inside(walker.Crosswalk, v.X + along * c - side * s, v.Y + along * s + side * c))
++                        return true;
++            return false;
++        }
++
++        List<double[]> PathAhead(VehicleState v, double length)
++        {
++            var points = new List<double[]> { new[] { v.X, v.Y } };
++            if (v.Npc == null && _egoIndex >= 0)
++            {
++                SegmentDistance(_egoPath[_egoIndex], _egoPath[_egoIndex + 1], v.X, v.Y, out double f);
++                double s0 = _egoPathS[_egoIndex] + f * (_egoPathS[_egoIndex + 1] - _egoPathS[_egoIndex]);
++                for (int i = _egoIndex + 1; i < _egoPath.Length && _egoPathS[i] - s0 <= length + 1.0; i++)
++                    points.Add(_egoPath[i]);
++            }
++            else if (v.Npc != null && v.Npc.FollowingLanes.Count > 0)
++            {
++                double walked = 0.0;
++                for (int k = 0; k < v.Npc.FollowingLanes.Count && walked <= length; k++)
++                {
++                    var waypoints = v.Npc.FollowingLanes[k].Waypoints;
++                    for (int i = k == 0 ? Math.Min(v.Npc.WaypointIndex, waypoints.Length - 1) : 1; i < waypoints.Length && walked <= length; i++)
++                    {
++                        Vector3 r = Ros2Utility.UnityToRos2Position(waypoints[i]);
++                        var point = new[] { (double)r.x, (double)r.y };
++                        walked += Distance(points[points.Count - 1], point);
++                        points.Add(point);
++                    }
++                }
++            }
++            double total = 0.0;
++            for (int i = 1; i < points.Count; i++)
++                total += Distance(points[i - 1], points[i]);
++            if (total < length)
++            {
++                double yaw = v.Yaw;
++                if (points.Count >= 2)
++                {
++                    var a = points[points.Count - 2];
++                    var b = points[points.Count - 1];
++                    yaw = Math.Atan2(b[1] - a[1], b[0] - a[0]);
++                }
++                var last = points[points.Count - 1];
++                double rest = length - total;
++                points.Add(new[] { last[0] + rest * Math.Cos(yaw), last[1] + rest * Math.Sin(yaw) });
++            }
++            return points;
++        }
++
++        static double EntryDistance(List<double[]> path, double[][] polygon)
++        {
++            if (Inside(polygon, path[0][0], path[0][1]))
++                return 0.0;
++            double walked = 0.0;
++            for (int i = 1; i < path.Count; i++)
++            {
++                double length = Distance(path[i - 1], path[i]);
++                for (double d = PathStepM; d < length + PathStepM; d += PathStepM)
++                {
++                    double f = Math.Min(d, length) / Math.Max(length, 1e-9);
++                    if (Inside(polygon, path[i - 1][0] + f * (path[i][0] - path[i - 1][0]), path[i - 1][1] + f * (path[i][1] - path[i - 1][1])))
++                        return walked + Math.Min(d, length);
++                }
++                walked += length;
++            }
++            return double.PositiveInfinity;
++        }
++
++        static double Distance(double[] a, double[] b) => Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
++
++        static double SegmentDistance(double[] a, double[] b, double x, double y, out double f)
++        {
++            double dx = b[0] - a[0], dy = b[1] - a[1];
++            double length2 = dx * dx + dy * dy;
++            f = length2 == 0.0 ? 0.0 : Math.Max(0.0, Math.Min(1.0, ((x - a[0]) * dx + (y - a[1]) * dy) / length2));
++            double px = a[0] + f * dx - x, py = a[1] + f * dy - y;
++            return Math.Sqrt(px * px + py * py);
++        }
++
++        static bool Inside(double[][] polygon, double x, double y)
++        {
++            bool inside = false;
++            for (int i = 0, j = polygon.Length - 1; i < polygon.Length; j = i++)
++            {
++                double xi = polygon[i][0], yi = polygon[i][1], xj = polygon[j][0], yj = polygon[j][1];
++                if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi)
++                    inside = !inside;
++            }
++            return inside;
++        }
++
++        void Log(double now, Walker walker, string kind, double waited, Blocker blocker)
++        {
++            if (_log == null)
++                return;
++            var c = CultureInfo.InvariantCulture;
++            _log.Write(string.Join(",", now.ToString("F3", c), SimLdmClock.NowUs().ToString(c), walker.Index.ToString(c), walker.Id.ToString(c), kind,
++                                   walker.At == 0 ? "start" : "end", waited.ToString("F3", c),
++                                   blocker?.Entity ?? "", blocker == null ? "" : blocker.Id.ToString(c),
++                                   blocker == null ? "" : blocker.EtaSec.ToString("F2", c),
++                                   blocker == null ? "" : blocker.DistanceM.ToString("F2", c),
++                                   blocker == null ? "" : blocker.Speed.ToString("F2", c)));
++        }
++
++        void OnDestroy()
++        {
++            _log?.Dispose();
++        }
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBackgroundPedestrians.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBackgroundPedestrians.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..bbaa79bd32d591cadb12e503cf8dba3dacb860bb
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBackgroundPedestrians.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: 57e718d88e3016e42ad8dbaedf4c7b08
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBootstrap.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBootstrap.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..410134d5592467e2f99f3c3f58f9b47a2dae61ea
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBootstrap.cs
+@@ -0,0 +1,105 @@
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using Awsim.Common;
++using Awsim.Usecase.TrafficSimulation;
++using UnityEngine;
++
++namespace Awsim.Usecase.SimLdm
++{
++    public static class SimLdmBootstrap
++    {
++        const string ConfigArg = "--ldm_config";
++        const string ConfigEnv = "SIM_LDM_CONFIG";
++
++        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
++        static void Boot()
++        {
++            string path = CommandLineUtility.GetCommandLineArg(ConfigArg) ?? Environment.GetEnvironmentVariable(ConfigEnv);
++            if (string.IsNullOrEmpty(path))
++                return;
++            var config = CommandLineUtility.LoadJsonFromPath<SimLdmConfig>(path);
++            if (config == null)
++            {
++                Debug.LogError($"[SimLdm] failed to load config: {path}");
++                return;
++            }
++            var trafficSimulator = UnityEngine.Object.FindFirstObjectByType<TrafficSimulator>();
++            if (trafficSimulator == null)
++            {
++                Debug.LogWarning("[SimLdm] no TrafficSimulator in the scene; managers are not started");
++                return;
++            }
++            if (config.TrafficSpawnLanes != null && config.TrafficSpawnLanes.Count > 0)
++                OverrideSpawnLanes(trafficSimulator, config.TrafficSpawnLanes);
++            var profile = config.Profile ?? new SimLdmProfileConfig();
++            if (profile.DisableLidar)
++                DisableLidarCapture();
++            if (profile.Enabled)
++                new GameObject("SimLdmProfiler").AddComponent<SimLdmProfiler>().Initialize(config, trafficSimulator);
++            SimLdmStaticVehicles staticVehicles = null;
++            if (config.StaticVehicles != null && config.StaticVehicles.Count > 0)
++            {
++                staticVehicles = new GameObject("SimLdmStaticVehicles").AddComponent<SimLdmStaticVehicles>();
++                staticVehicles.Initialize(config.StaticVehicles, trafficSimulator, config.LogDir);
++            }
++            SimLdmScenarioActors scenarioActors = null;
++            if (config.ScenarioActors != null && config.ScenarioActors.Count > 0)
++            {
++                scenarioActors = new GameObject("SimLdmScenarioActors").AddComponent<SimLdmScenarioActors>();
++                scenarioActors.Initialize(config.ScenarioActors, trafficSimulator, config.Pedestrians, config.LogDir);
++            }
++            if (config.BackgroundPedestrians != null && config.BackgroundPedestrians.Count > 0)
++                new GameObject("SimLdmBackgroundPedestrians").AddComponent<SimLdmBackgroundPedestrians>()
++                    .Initialize(config.BackgroundPedestrians, config.EgoPath, trafficSimulator, scenarioActors, config.LogDir);
++            if (profile.DisableManagers)
++            {
++                if (config.DisableVSync)
++                {
++                    QualitySettings.vSyncCount = 0;
++                    Application.targetFrameRate = -1;
++                }
++                Debug.Log("[SimLdm] managers are not started (Profile.DisableManagers)");
++            }
++            else
++            {
++                var managerObject = new GameObject("SimLdmVehicleManager");
++                managerObject.AddComponent<SimLdmVehicleManager>().Initialize(config, trafficSimulator, staticVehicles, scenarioActors);
++                if (config.Pedestrians != null && config.Pedestrians.Enabled)
++                    new GameObject("SimLdmPedestrianManager").AddComponent<SimLdmPedestrianManager>().Initialize(config, scenarioActors);
++            }
++            if (config.GroundTruth != null && config.GroundTruth.Enabled)
++                new GameObject("SimLdmGroundTruthLog").AddComponent<SimLdmGroundTruthLog>().Initialize(config, trafficSimulator, staticVehicles, scenarioActors);
++        }
++
++        static void DisableLidarCapture()
++        {
++            var lidars = UnityEngine.Object.FindObjectsByType<RGLUnityPlugin.LidarSensor>(FindObjectsInactive.Include, FindObjectsSortMode.None);
++            foreach (var lidar in lidars)
++                lidar.AutomaticCaptureHz = 0;
++            Debug.Log($"[SimLdm] LiDAR capture stopped (Profile.DisableLidar): {lidars.Length} sensors: " +
++                      string.Join(", ", lidars.Select(l => l.name)));
++        }
++
++        static void OverrideSpawnLanes(TrafficSimulator trafficSimulator, List<string> names)
++        {
++            var byName = UnityEngine.Object.FindObjectsByType<TrafficLane>(FindObjectsSortMode.None)
++                .GroupBy(l => l.name).ToDictionary(g => g.Key, g => g.First());
++            var lanes = new List<TrafficLane>();
++            foreach (var name in names)
++            {
++                if (byName.TryGetValue(name, out var lane))
++                    lanes.Add(lane);
++                else
++                    Debug.LogError($"[SimLdm] traffic spawn lane '{name}' is not in the scene; skipped");
++            }
++            if (lanes.Count == 0)
++            {
++                Debug.LogError("[SimLdm] none of the traffic spawn lanes is in the scene; the scene's spawn lanes are kept");
++                return;
++            }
++            trafficSimulator.OverrideRandomSpawnLanes(lanes.ToArray());
++            Debug.Log($"[SimLdm] traffic spawn lanes replaced by {lanes.Count} lanes: {string.Join(", ", lanes.Select(l => l.name))}");
++        }
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBootstrap.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBootstrap.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a02a7c088e8fa7ea63cb6bf0ee0c7783c5b84a4
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmBootstrap.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: b0d08ee628e8006cca025562680957c1
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmConfig.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmConfig.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..83ebc70459fbdf663a2ab73a6a9716f17235cc34
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmConfig.cs
+@@ -0,0 +1,202 @@
++using System;
++using System.Collections.Generic;
++
++namespace Awsim.Usecase.SimLdm
++{
++    [Serializable]
++    public class SimLdmConfig
++    {
++        public const string MethodCategory = "category";
++        public const string MethodObject = "object";
++        public const string SendEveryFrame = "every_frame";
++        public const string SendFixedPeriod = "fixed_period";
++
++        public string Host = "127.0.0.1";
++        public int Port = 5000;
++
++        public string Method = MethodCategory;
++
++        public string SendMode = SendEveryFrame;
++
++        public float PeriodSec = 0.1f;
++
++        public bool DisableVSync = true;
++
++        public string LogDir = "";
++
++        public List<SimLdmStaticVehicleConfig> StaticVehicles = new List<SimLdmStaticVehicleConfig>();
++
++        public List<SimLdmScenarioActorConfig> ScenarioActors = new List<SimLdmScenarioActorConfig>();
++
++        public SimLdmRangeConfig LdmRange = new SimLdmRangeConfig();
++
++        public SimLdmPedestrianConfig Pedestrians = new SimLdmPedestrianConfig();
++
++        public List<SimLdmBackgroundPedestrianConfig> BackgroundPedestrians = new List<SimLdmBackgroundPedestrianConfig>();
++
++        public List<SimLdmPoint> EgoPath = new List<SimLdmPoint>();
++
++        public SimLdmGroundTruthConfig GroundTruth = new SimLdmGroundTruthConfig();
++
++        public List<string> TrafficSpawnLanes = new List<string>();
++
++        public SimLdmProfileConfig Profile = new SimLdmProfileConfig();
++    }
++
++    [Serializable]
++    public class SimLdmProfileConfig
++    {
++        public bool Enabled;
++
++        public List<string> Markers = new List<string>();
++
++        public bool EnableUnityProfiler;
++
++        public bool VehicleStateLog;
++
++        public int VehicleStateEveryNSteps = 10;
++
++        public bool DisableLidar;
++
++        public bool DisableManagers;
++    }
++
++    [Serializable]
++    public class SimLdmRangeConfig
++    {
++        public double CenterX;
++        public double CenterY;
++        public double RadiusM;
++
++        public List<SimLdmCircle> Circles = new List<SimLdmCircle>();
++
++        public bool Excludes(double x, double y)
++        {
++            bool hasCircles = Circles != null && Circles.Count > 0;
++            if (RadiusM <= 0 && !hasCircles)
++                return false;
++            if (RadiusM > 0 && SimLdmCircle.Contains(CenterX, CenterY, RadiusM, x, y))
++                return false;
++            if (hasCircles)
++                foreach (var circle in Circles)
++                    if (circle != null && circle.RadiusM > 0 && SimLdmCircle.Contains(circle.CenterX, circle.CenterY, circle.RadiusM, x, y))
++                        return false;
++            return true;
++        }
++    }
++
++    [Serializable]
++    public class SimLdmCircle
++    {
++        public string Name = "";
++        public double CenterX;
++        public double CenterY;
++        public double RadiusM;
++
++        public static bool Contains(double centerX, double centerY, double radius, double x, double y)
++        {
++            double dx = x - centerX;
++            double dy = y - centerY;
++            return dx * dx + dy * dy <= radius * radius;
++        }
++    }
++
++    [Serializable]
++    public class SimLdmBackgroundPedestrianConfig
++    {
++        public string Prefab = "humanElegant";
++
++        public double X;
++        public double Y;
++        public double Z;
++
++        public double YawDeg;
++
++        public float SpeedMps = 1f;
++        public float DurationSec = 10f;
++
++        public float StartDelaySec;
++
++        public float WaitEtaSec;
++
++        public List<SimLdmPoint> Crosswalk = new List<SimLdmPoint>();
++
++        public float MinVehicleSpeedMps = 0.5f;
++
++        public float EgoFrontM = 3.79f;
++
++        public float EgoRearM = 1.1f;
++
++        public float EgoWidthM = 1.896f;
++    }
++
++    [Serializable]
++    public class SimLdmGroundTruthConfig
++    {
++        public bool Enabled;
++        public int EveryNSteps = 5;
++    }
++
++    [Serializable]
++    public class SimLdmPedestrianConfig
++    {
++        public bool Enabled;
++
++        public float LengthM = 0.6f;
++        public float WidthM = 0.6f;
++        public float HeightM = 1.8f;
++    }
++
++    [Serializable]
++    public class SimLdmPoint
++    {
++        public double X;
++        public double Y;
++        public double Z;
++    }
++
++    [Serializable]
++    public class SimLdmScenarioActorConfig
++    {
++        public const string TriggerEgoTimeToPoint = "ego_time_to_point";
++        public const string TriggerImmediate = "immediate";
++        public const string KindVehicle = "vehicle";
++        public const string KindPedestrian = "pedestrian";
++
++        public string Name = "actor";
++
++        public string Kind = KindVehicle;
++
++        public string Prefab = "Taxi";
++
++        public List<SimLdmPoint> Path = new List<SimLdmPoint>();
++
++        public double StartS;
++
++        public double InitialSpeed;
++
++        public string TriggerType = TriggerEgoTimeToPoint;
++
++        public SimLdmPoint TriggerPoint = new SimLdmPoint();
++        public double TriggerTimeSec = 5.0;
++        public double TriggerMinEgoSpeed = 1.0;
++
++        public List<SimLdmPoint> EgoPath = new List<SimLdmPoint>();
++
++        public double Acceleration;
++
++        public double TargetSpeed;
++    }
++
++    [Serializable]
++    public class SimLdmStaticVehicleConfig
++    {
++        public string Prefab = "Taxi";
++
++        public double X;
++        public double Y;
++        public double Z;
++
++        public double YawDeg;
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmConfig.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmConfig.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..06689a0e5521fbd241cc87277a4ffd79d3ddb0e6
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmConfig.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: 6564bd2311aad60f0b0a6bf70aef7ffc
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmGroundTruthLog.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmGroundTruthLog.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b0d28c85ed936b3d734484d1934a38b7b2edb03
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmGroundTruthLog.cs
+@@ -0,0 +1,175 @@
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using System.Linq;
++using Awsim.Common;
++using Awsim.Entity;
++using Awsim.Usecase.TrafficSimulation;
++using Unity.Profiling;
++using UnityEngine;
++
++namespace Awsim.Usecase.SimLdm
++{
++    [DefaultExecutionOrder(102)]
++    public class SimLdmGroundTruthLog : MonoBehaviour
++    {
++        class TrackedPedestrian
++        {
++            public uint Id;
++            public Pedestrian Pedestrian;
++            public Rigidbody Body;
++            public Vector3 PrevPosition;
++            public double PrevTime;
++            public bool HasPrev;
++        }
++
++        TrafficSimulator _trafficSimulator;
++        SimLdmStaticVehicles _staticVehicles;
++        SimLdmScenarioActors _scenarioActors;
++        SimLdmPedestrianConfig _pedestrianSize;
++        AccelVehicle _ego;
++        Transform _egoTransform;
++        readonly List<TrackedPedestrian> _pedestrians = new List<TrackedPedestrian>();
++        double _mgrsX;
++        double _mgrsY;
++        double _mgrsZ;
++        int _everyNSteps;
++        long _step;
++        CsvLog _log;
++
++        public void Initialize(SimLdmConfig config, TrafficSimulator trafficSimulator, SimLdmStaticVehicles staticVehicles,
++                               SimLdmScenarioActors scenarioActors)
++        {
++            if (string.IsNullOrEmpty(config.LogDir))
++            {
++                Debug.LogError("[SimLdm] the ground truth log needs LogDir; disabled");
++                enabled = false;
++                return;
++            }
++            _trafficSimulator = trafficSimulator;
++            _staticVehicles = staticVehicles;
++            _scenarioActors = scenarioActors;
++            _pedestrianSize = config.Pedestrians;
++            _everyNSteps = Mathf.Max(1, config.GroundTruth.EveryNSteps);
++            var mgrs = MgrsPosition.Instance.Mgrs.Position;
++            _mgrsX = mgrs.x;
++            _mgrsY = mgrs.y;
++            _mgrsZ = mgrs.z;
++            var egoVehicle = FindFirstObjectByType<Awsim.Scene.AutowareSimulationDemo.EgoVehicle>();
++            if (egoVehicle != null)
++            {
++                _ego = egoVehicle.Vehicle;
++                _egoTransform = _ego.transform;
++            }
++            else
++                Debug.LogError("[SimLdm] no EgoVehicle in the scene; the ground truth log has no ego rows");
++
++            var actorPedestrians = new HashSet<Pedestrian>(
++                scenarioActors != null ? scenarioActors.Actors.Where(a => a.Pedestrian != null).Select(a => a.Pedestrian) : Enumerable.Empty<Pedestrian>());
++            var scene = FindObjectsByType<Pedestrian>(FindObjectsSortMode.None)
++                .Where(e => !actorPedestrians.Contains(e)).OrderBy(e => e.name).ToList();
++            for (int i = 0; i < scene.Count; i++)
++                _pedestrians.Add(new TrackedPedestrian { Id = SimLdmPedestrianManager.IdBase + (uint)i, Pedestrian = scene[i], Body = scene[i].GetComponent<Rigidbody>() });
++
++            Directory.CreateDirectory(config.LogDir);
++            _log = new CsvLog(Path.Combine(config.LogDir, "awsim_ground_truth.csv"),
++                "t_sim_s,stamp_sec,stamp_nanosec,t_wall_us,entity,id,x,y,z,yaw_deg,speed,length,width");
++            Debug.Log($"[SimLdm] ground truth log started: ego every step, others every {_everyNSteps} steps, " +
++                      $"pedestrians={_pedestrians.Count}");
++        }
++
++        static readonly ProfilerMarker s_FixedUpdate = new ProfilerMarker("SimLdmGroundTruthLog.FixedUpdate");
++
++        void FixedUpdate()
++        {
++            using var whole = s_FixedUpdate.Auto();
++            double tSim = Time.timeAsDouble;
++            long tWallUs = SimLdmClock.NowUs();
++            int stampSec = 0;
++            uint stampNanosec = 0;
++            if (AwsimRos2Node.GetTimeSource() != null)
++                AwsimRos2Node.GetTime(out stampSec, out stampNanosec);
++            string prefix = string.Join(",", tSim.ToString("F3", CultureInfo.InvariantCulture), stampSec.ToString(CultureInfo.InvariantCulture),
++                                        stampNanosec.ToString(CultureInfo.InvariantCulture), tWallUs.ToString(CultureInfo.InvariantCulture));
++            if (_ego != null)
++            {
++                Vector3 p = Ros2Utility.UnityToRos2Position(_egoTransform.position);
++                _log.Write(Row(prefix, "ego", 0, p, -_egoTransform.eulerAngles.y, _ego.Speed, float.NaN, float.NaN));
++            }
++            if (_step++ % _everyNSteps != 0)
++                return;
++
++            var states = _trafficSimulator != null ? _trafficSimulator.VehicleStates : null;
++            if (states != null)
++                foreach (var state in states)
++                    if (state != null && !state.ShouldDespawn && state.Vehicle != null)
++                        WriteVehicle(prefix, state.Vehicle, state.Speed);
++            if (_staticVehicles != null)
++                foreach (var vehicle in _staticVehicles.Vehicles)
++                    if (vehicle != null)
++                        WriteVehicle(prefix, vehicle, 0f);
++            if (_scenarioActors != null)
++                foreach (var actor in _scenarioActors.Actors)
++                {
++                    if (!actor.Exists)
++                        continue;
++                    SimLdmScenarioActors.BoxCenter(actor, out Vector3 center, out Quaternion rotation);
++                    Vector3 size = actor.Bounds.size;
++                    _log.Write(Row(prefix, actor.Pedestrian != null ? "pedestrian" : "vehicle", actor.Id, Ros2Utility.UnityToRos2Position(center),
++                                   -rotation.eulerAngles.y, actor.SpeedForLdm, size.z, size.x));
++                }
++            foreach (var p in _pedestrians)
++            {
++                if (p.Pedestrian == null)
++                    continue;
++                Vector3 position = p.Body.position;
++                Quaternion rotation = p.Body.rotation;
++                float speed = 0f;
++                if (p.HasPrev && tSim > p.PrevTime)
++                {
++                    Vector3 forward = rotation * Vector3.forward;
++                    Vector3 delta = position - p.PrevPosition;
++                    speed = (float)((delta.x * forward.x + delta.z * forward.z) / (tSim - p.PrevTime));
++                }
++                p.PrevPosition = position;
++                p.PrevTime = tSim;
++                p.HasPrev = true;
++                Vector3 center = Ros2Utility.UnityToRos2Position(position + Vector3.up * (_pedestrianSize.HeightM / 2f));
++                _log.Write(Row(prefix, "pedestrian", p.Id, center, -rotation.eulerAngles.y, speed, _pedestrianSize.LengthM, _pedestrianSize.WidthM));
++            }
++        }
++
++        void WriteVehicle(string prefix, TrafficSimNpcVehicle vehicle, float speed)
++        {
++            var t = vehicle.NpcVehicle.transform;
++            var bounds = vehicle.NpcVehicle.Bounds;
++            Vector3 size = Vector3.Scale(bounds.size, t.lossyScale);
++            _log.Write(Row(prefix, "vehicle", vehicle.Id, Ros2Utility.UnityToRos2Position(t.TransformPoint(bounds.center)),
++                           -t.eulerAngles.y, speed, size.z, size.x));
++        }
++
++        string Row(string prefix, string entity, uint id, Vector3 ros, double yawDeg, float speed, float length, float width)
++        {
++            var c = CultureInfo.InvariantCulture;
++            string F(float v, string format) => float.IsNaN(v) ? "" : v.ToString(format, c);
++            return string.Join(",", prefix, entity, id.ToString(c), (ros.x + _mgrsX).ToString("F4", c), (ros.y + _mgrsY).ToString("F4", c),
++                               (ros.z + _mgrsZ).ToString("F3", c), NormalizeDeg(yawDeg).ToString("F3", c), speed.ToString("F4", c),
++                               F(length, "F3"), F(width, "F3"));
++        }
++
++        static double NormalizeDeg(double deg)
++        {
++            deg %= 360.0;
++            if (deg > 180.0)
++                deg -= 360.0;
++            else if (deg <= -180.0)
++                deg += 360.0;
++            return deg;
++        }
++
++        void OnDestroy()
++        {
++            _log?.Dispose();
++        }
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmGroundTruthLog.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmGroundTruthLog.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..81490206c41e6cabdc039e65d4bae7c16027996f
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmGroundTruthLog.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: 84073460b2d4b704b9e0ba64fdab5087
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmMessages.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmMessages.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..b9fa44a760b62dcaeafb3dde959c3eedc569c2fa
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmMessages.cs
+@@ -0,0 +1,65 @@
++using System;
++using System.Collections.Generic;
++
++namespace Awsim.Usecase.SimLdm
++{
++    [Serializable]
++    public class LdmVector3
++    {
++        public double x;
++        public double y;
++        public double z;
++    }
++
++    [Serializable]
++    public class LdmQuaternion
++    {
++        public double x;
++        public double y;
++        public double z;
++        public double w;
++    }
++
++    [Serializable]
++    public class LdmSimTime
++    {
++        public int sec;
++        public long nanosec;
++    }
++
++    [Serializable]
++    public class LdmObject
++    {
++        public long id;
++        public string label;
++        public LdmVector3 position;
++        public LdmQuaternion orientation;
++        public double speed;
++        public double acceleration;
++        public LdmVector3 dimensions;
++        public string turn_signal;
++        public bool brake_light;
++    }
++
++    [Serializable]
++    public class LdmMessage
++    {
++        public int schema_version = 1;
++        public string category = "vehicle";
++        public string method;
++        public long seq;
++        public int cycle_size;
++        public int part_index;
++        public long t_extract_start_us;
++        public long t_extract_end_us;
++        public LdmSimTime sim_time;
++        public List<LdmObject> objects;
++    }
++
++    public static class SimLdmClock
++    {
++        static readonly long UnixEpochTicks = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks;
++
++        public static long NowUs() => (DateTime.UtcNow.Ticks - UnixEpochTicks) / 10;
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmMessages.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmMessages.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..a8ef32d9c58fe4e6eaa89bb349c1a686eaa9fed3
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmMessages.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: ef8f6f72333e65ab9a1692072739b500
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmPedestrianManager.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmPedestrianManager.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e6c8f25cbcc5aae53dc51f90e786b03bc1ca845
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmPedestrianManager.cs
+@@ -0,0 +1,163 @@
++using System.Collections.Generic;
++using System.Linq;
++using System.Text;
++using Awsim.Common;
++using Awsim.Entity;
++using UnityEngine;
++
++namespace Awsim.Usecase.SimLdm
++{
++    [DefaultExecutionOrder(101)]
++    public class SimLdmPedestrianManager : MonoBehaviour
++    {
++        public const uint IdBase = 3000000;
++
++        const int AccelerationSpanSteps = 10;
++
++        class ScenePedestrian
++        {
++            public uint Id;
++            public Pedestrian Pedestrian;
++            public Rigidbody Body;
++            public Vector3 PrevPosition;
++            public bool HasPrev;
++            public float Speed;
++            public readonly Queue<float> SpeedHistory = new Queue<float>();
++            public float Acceleration;
++        }
++
++        SimLdmConfig _config;
++        SimLdmScenarioActors _scenarioActors;
++        SimLdmSendLog _log;
++        SimLdmSender _sender;
++        readonly List<ScenePedestrian> _pedestrians = new List<ScenePedestrian>();
++        double _mgrsX;
++        double _mgrsY;
++        double _mgrsZ;
++        long _seq;
++
++        public void Initialize(SimLdmConfig config, SimLdmScenarioActors scenarioActors)
++        {
++            if (config.Method != SimLdmConfig.MethodCategory)
++            {
++                Debug.LogError($"[SimLdm] the pedestrian manager supports Method '{SimLdmConfig.MethodCategory}' only; disabled");
++                enabled = false;
++                return;
++            }
++            _config = config;
++            _scenarioActors = scenarioActors;
++            var mgrs = MgrsPosition.Instance.Mgrs.Position;
++            _mgrsX = mgrs.x;
++            _mgrsY = mgrs.y;
++            _mgrsZ = mgrs.z;
++
++            var actorPedestrians = new HashSet<Pedestrian>(
++                scenarioActors != null ? scenarioActors.Actors.Where(a => a.Pedestrian != null).Select(a => a.Pedestrian) : Enumerable.Empty<Pedestrian>());
++            var scene = FindObjectsByType<Pedestrian>(FindObjectsSortMode.None)
++                .Where(e => !actorPedestrians.Contains(e)).OrderBy(e => e.name).ToList();
++            for (int i = 0; i < scene.Count; i++)
++                _pedestrians.Add(new ScenePedestrian { Id = IdBase + (uint)i, Pedestrian = scene[i], Body = scene[i].GetComponent<Rigidbody>() });
++
++            _log = SimLdmSendLog.Open(config.LogDir, "awsim_send_pedestrian.csv");
++            _sender = new SimLdmSender(config.Host, config.Port, _log, "SimLdmSender-pedestrian");
++            Debug.Log($"[SimLdm] pedestrian manager started: scene={_pedestrians.Count} " +
++                      $"({string.Join(", ", _pedestrians.Select(p => $"{p.Id}:{p.Pedestrian.name}"))}) actors={actorPedestrians.Count} " +
++                      $"box={config.Pedestrians.LengthM}x{config.Pedestrians.WidthM}x{config.Pedestrians.HeightM} m");
++        }
++
++        void FixedUpdate()
++        {
++            float dt = Time.fixedDeltaTime;
++            foreach (var p in _pedestrians)
++            {
++                if (p.Pedestrian == null)
++                    continue;
++                Vector3 position = p.Body.position;
++                if (p.HasPrev && dt > 0f)
++                {
++                    Vector3 forward = p.Body.rotation * Vector3.forward;
++                    Vector3 delta = position - p.PrevPosition;
++                    p.Speed = (delta.x * forward.x + delta.z * forward.z) / dt;
++                }
++                p.PrevPosition = position;
++                p.HasPrev = true;
++                p.SpeedHistory.Enqueue(p.Speed);
++                if (p.SpeedHistory.Count > AccelerationSpanSteps + 1)
++                    p.SpeedHistory.Dequeue();
++                p.Acceleration = p.SpeedHistory.Count > 1 ? (p.Speed - p.SpeedHistory.Peek()) / ((p.SpeedHistory.Count - 1) * dt) : 0f;
++            }
++        }
++
++        void LateUpdate()
++        {
++            if (!SimLdmSendSchedule.IsDue(_config))
++                return;
++            SendCycle();
++        }
++
++        void SendCycle()
++        {
++            if (AwsimRos2Node.GetTimeSource() == null)
++                return;
++            long tExtractStartUs = SimLdmClock.NowUs();
++            AwsimRos2Node.GetTime(out int simSec, out uint simNanosec);
++            var objects = new List<LdmObject>(_pedestrians.Count + 1);
++            foreach (var p in _pedestrians)
++                if (p.Pedestrian != null)
++                    objects.Add(ToLdmObject(p.Id, p.Body.position, p.Body.rotation, p.Speed, p.Acceleration));
++            if (_scenarioActors != null)
++                foreach (var actor in _scenarioActors.Actors)
++                    if (actor.Pedestrian != null)
++                        objects.Add(ToLdmObject(actor.Id, actor.PedestrianBody.position, actor.PedestrianBody.rotation,
++                                                actor.SpeedForLdm, actor.AccelerationForLdm));
++            if (_config.LdmRange != null)
++                objects.RemoveAll(o => _config.LdmRange.Excludes(o.position.x, o.position.y));
++            long tExtractEndUs = SimLdmClock.NowUs();
++            long seq = _seq++;
++            var message = new LdmMessage
++            {
++                category = "pedestrian",
++                method = _config.Method,
++                seq = seq,
++                cycle_size = 1,
++                part_index = 0,
++                t_extract_start_us = tExtractStartUs,
++                t_extract_end_us = tExtractEndUs,
++                sim_time = new LdmSimTime { sec = simSec, nanosec = simNanosec },
++                objects = objects,
++            };
++            byte[] payload = Encoding.UTF8.GetBytes(JsonUtility.ToJson(message));
++            _sender.Enqueue(new SendItem
++            {
++                Seq = seq, PartIndex = 0, CycleSize = 1, TExtractStartUs = tExtractStartUs, TExtractEndUs = tExtractEndUs,
++                SimSec = simSec, SimNanosec = simNanosec, ObjectCount = objects.Count, FrameTimeMs = Time.unscaledDeltaTime * 1000f,
++                BuildPayload = () => payload,
++            });
++        }
++
++        LdmObject ToLdmObject(uint id, Vector3 rootUnity, Quaternion rotationUnity, float speed, float acceleration)
++        {
++            var size = _config.Pedestrians;
++            Vector3 centerRos = Ros2Utility.UnityToRos2Position(rootUnity + Vector3.up * (size.HeightM / 2f));
++            Quaternion rotationRos = Ros2Utility.UnityToRosRotation(rotationUnity);
++            return new LdmObject
++            {
++                id = id,
++                label = "PEDESTRIAN",
++                position = new LdmVector3 { x = centerRos.x + _mgrsX, y = centerRos.y + _mgrsY, z = centerRos.z + _mgrsZ },
++                orientation = new LdmQuaternion { x = rotationRos.x, y = rotationRos.y, z = rotationRos.z, w = rotationRos.w },
++                speed = speed,
++                acceleration = acceleration,
++                dimensions = new LdmVector3 { x = size.LengthM, y = size.WidthM, z = size.HeightM },
++                turn_signal = "OFF",
++                brake_light = false,
++            };
++        }
++
++        void OnDestroy()
++        {
++            _sender?.Dispose();
++            _log?.Dispose();
++        }
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmPedestrianManager.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmPedestrianManager.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..e8522e06f1e28f3ad2249f6342b5ea306bb621d6
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmPedestrianManager.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: 5504e7ed2c7da4ef39a26755957a0823
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmProfiler.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmProfiler.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..51e241a90a53adff56353038d697e5437f5e8583
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmProfiler.cs
+@@ -0,0 +1,728 @@
++using System;
++using System.Collections.Concurrent;
++using System.Collections.Generic;
++using System.Diagnostics;
++using System.Globalization;
++using System.IO;
++using System.Text;
++using System.Threading;
++using Awsim.Common;
++using Awsim.Usecase.TrafficSimulation;
++using Unity.Profiling;
++using Unity.Profiling.LowLevel.Unsafe;
++using UnityEngine;
++using UnityEngine.LowLevel;
++using UnityEngine.Scripting;
++using Debug = UnityEngine.Debug;
++using PL = UnityEngine.PlayerLoop;
++
++namespace Awsim.Usecase.SimLdm
++{
++    [DefaultExecutionOrder(-1000)]
++    public class SimLdmProfiler : MonoBehaviour
++    {
++        static readonly string[] DefaultMarkers =
++        {
++            "NPCVehicleSimulator.Cognition", "NPCVehicleSimulator.Decision", "NPCVehicleSimulator.Control",
++            "NPCVehicleSimulator.Visualize", "Cognition.CheckNextWaypoint", "Cognition.ReadState", "Cognition.JobSchedule",
++            "Cognition.CheckRightOfWay", "Cognition.CheckTrafficLight", "Cognition.WaitJobs", "Cognition.WriteState",
++            "Find changes and make TODO list", "Remove despawned objects", "Mark spawned objects as updated",
++            "Update transforms and skinned meshes",
++            "TrafficSimulator.OnFixedUpdate", "TrafficSimulator.VehicleFixedUpdate", "TrafficSimulator.Spawn",
++            "TrafficSimulator.Despawn", "LidarSensor.FixedUpdate", "LidarSensor.Capture", "LidarSensor.NotifyNewData",
++            "AutowareSimulationDemo.Update", "AutowareSimulationDemo.FixedUpdate", "AutowareSimulationDemo.PedestriansFixedUpdate",
++            "AutowareSimulationDemo.EgoFixedUpdate", "SimLdmVehicleManager.FixedUpdate", "SimLdmVehicleManager.LateUpdate",
++            "SimLdmGroundTruthLog.FixedUpdate", "SimLdmProfiler.FixedUpdate",
++            "Main Thread", "PlayerLoop", "FixedUpdate.ScriptRunBehaviourFixedUpdate", "FixedBehaviourUpdate",
++            "FixedUpdate.PhysicsFixedUpdate", "Physics.Simulate", "Physics.Processing", "Physics.FetchResults",
++            "Physics.UpdateBodies", "Physics.SyncRigidbodyTransform", "Physics.SyncColliderTransform",
++            "Update.ScriptRunBehaviourUpdate", "BehaviourUpdate", "PreLateUpdate.ScriptRunBehaviourLateUpdate",
++            "LateBehaviourUpdate", "PostLateUpdate.FinishFrameRendering", "Gfx.WaitForPresentOnGfxThread",
++            "Gfx.WaitForGfxCommandsFromMainThread", "Gfx.WaitForRenderThread", "GC.Collect",
++            "GC Allocated In Frame", "GC Allocation In Frame Count", "GC Used Memory", "GC Reserved Memory",
++        };
++
++        static readonly string[] MarkerPatterns = { "FixedUpdate()", "LateUpdate()", ".Update()", "GC." };
++        const int MaxMarkers = 256;
++
++        static readonly float[] MarkerScanTimes = { 2f, 5f, 10f, 20f, 40f, 80f, 160f };
++        const int DumpScanA = 3;
++        const int DumpScanB = 6;
++
++        static readonly string[] FrameColumns =
++        {
++            "frame", "t_wall_us", "t_sim_s", "dt_sim_ms", "dt_unscaled_ms", "frame_ms", "steps", "fixed_ms", "fixed_max_ms",
++            "fixed_scripts_ms", "fixed_physics_ms", "init_early_ms", "fixed_phase_ms", "preupdate_ms", "update_ms",
++            "update_scripts_ms", "prelate_ms", "late_scripts_ms", "postlate_ms", "render_ms", "tail_ms", "gc_collections",
++            "gc_total_kb", "n_sum", "stopped_sum", "k_sum", "entering_sum", "at_sum", "blocked_sum", "lhr_entering_sum",
++            "lhr_at_sum", "lanes_entering_sum", "lanes_at_sum", "forcing_sum", "n_last", "stopped_last", "k_last",
++            "scans", "pair_checks", "close_pairs", "intersect_checks", "self_ms",
++        };
++
++        static readonly string[] StepColumns =
++        {
++            "frame", "step_in_frame", "t_sim_s", "total_us", "scripts_us", "physics_us", "n", "stopped", "k", "yielding",
++            "scans", "pair_checks", "close_pairs", "intersect_checks",
++        };
++
++        static readonly string[] VehicleColumns =
++        {
++            "t_sim_s", "id", "x", "y", "speed", "phase", "on_intersection", "stopped_by_front", "dominating_id", "lane",
++        };
++
++        struct StampFrameBegin { }
++        struct StampEarlyBegin { }
++        struct StampFixedBegin { }
++        struct StampFixedScriptsBegin { }
++        struct StampFixedScriptsEnd { }
++        struct StampFixedPhysicsEnd { }
++        struct StampFixedEnd { }
++        struct StampPreUpdateBegin { }
++        struct StampUpdateBegin { }
++        struct StampUpdateScriptsBegin { }
++        struct StampUpdateScriptsEnd { }
++        struct StampPreLateBegin { }
++        struct StampLateScriptsBegin { }
++        struct StampLateScriptsEnd { }
++        struct StampPostLateBegin { }
++        struct StampRenderBegin { }
++        struct StampRenderEnd { }
++        struct StampPostLateEnd { }
++
++        sealed class Marker
++        {
++            public string Name;
++            public string Category;
++            public string Unit;
++            public string Api;
++            public ProfilerRecorder Recorder;
++            public UnityEngine.Profiling.Recorder Legacy;
++        }
++
++        static readonly double UsPerTick = 1e6 / Stopwatch.Frequency;
++
++        TrafficSimulator _trafficSimulator;
++        Transform _egoTransform;
++        PooledCsv _frames;
++        PooledCsv _steps;
++        PooledCsv _markerRows;
++        PooledCsv _vehicles;
++        StreamWriter _markerIndex;
++        readonly List<Marker> _markers = new List<Marker>();
++        readonly HashSet<string> _markerNames = new HashSet<string>();
++        readonly HashSet<string> _wantedMarkers = new HashSet<string>();
++        readonly List<ProfilerRecorderHandle> _handles = new List<ProfilerRecorderHandle>();
++        readonly Dictionary<Transform, uint> _vehicleIds = new Dictionary<Transform, uint>();
++        readonly Dictionary<int, int> _laneIndex = new Dictionary<int, int>();
++        PlayerLoopSystem _originalLoop;
++        bool _loopInstalled;
++        string _logDir;
++        int _vehicleEveryNSteps;
++        long _fixedStepCount;
++        double _mgrsX;
++        double _mgrsY;
++        float _startRealtime;
++        int _markerScans;
++
++        long _tFrame, _tEarly, _tFirstFixed, _tPreUpdate, _tUpdate, _tPreLate, _tPostLate, _tPostLateEnd;
++        long _tFixed, _tFixedScripts, _tFixedScriptsEnd, _tFixedPhysicsEnd;
++        long _tUpdateScripts, _tLateScripts, _tRender;
++        long _updateScriptsTicks, _lateScriptsTicks, _renderTicks;
++        long _fixedTicks, _fixedMaxTicks, _fixedScriptsTicks, _fixedPhysicsTicks, _selfTicks;
++        long _frameWallUs;
++        int _frameCount, _stepsInFrame, _gcAtFrameStart;
++        double _gcTotalKb, _simTime, _dtSim, _dtUnscaled;
++        long _nSum, _stoppedSum, _kSum;
++        readonly long[] _phaseSum = new long[9];
++        int _nLast, _stoppedLast, _kLast, _yieldingLast;
++        long _scans0, _pairs0, _close0, _intersect0;
++        long _stepScans0, _stepPairs0, _stepClose0, _stepIntersect0;
++
++        public void Initialize(SimLdmConfig config, TrafficSimulator trafficSimulator)
++        {
++            if (string.IsNullOrEmpty(config.LogDir))
++            {
++                Debug.LogError("[SimLdm] the profiler needs LogDir; disabled");
++                enabled = false;
++                return;
++            }
++            _trafficSimulator = trafficSimulator;
++            _logDir = config.LogDir;
++            Directory.CreateDirectory(_logDir);
++            var mgrs = MgrsPosition.Instance.Mgrs.Position;
++            _mgrsX = mgrs.x;
++            _mgrsY = mgrs.y;
++            var egoVehicle = FindFirstObjectByType<Awsim.Scene.AutowareSimulationDemo.EgoVehicle>();
++            if (egoVehicle != null)
++                _egoTransform = egoVehicle.Vehicle.transform;
++
++            _frames = new PooledCsv(Path.Combine(_logDir, "awsim_profile_frames.csv"), FrameColumns);
++            _steps = new PooledCsv(Path.Combine(_logDir, "awsim_profile_steps.csv"), StepColumns);
++            _markerRows = new PooledCsv(Path.Combine(_logDir, "awsim_profile_markers.csv"), new[] { "frame", "marker", "value", "count" });
++            _markerIndex = new StreamWriter(Path.Combine(_logDir, "awsim_profile_marker_index.csv"), false);
++            _markerIndex.WriteLine("marker,name,category,unit,api,started_realtime_s");
++            _markerIndex.Flush();
++            foreach (var name in DefaultMarkers)
++                _wantedMarkers.Add(name);
++            if (config.Profile.Markers != null)
++                foreach (var name in config.Profile.Markers)
++                    if (!string.IsNullOrEmpty(name))
++                        _wantedMarkers.Add(name);
++            if (config.Profile.VehicleStateLog)
++            {
++                _vehicleEveryNSteps = Mathf.Max(1, config.Profile.VehicleStateEveryNSteps);
++                _vehicles = new PooledCsv(Path.Combine(_logDir, "awsim_profile_vehicles.csv"), VehicleColumns);
++                WriteLanes();
++            }
++            RightOfWayCheckCounters.Enabled = true;
++            if (config.Profile.EnableUnityProfiler)
++            {
++                UnityEngine.Profiling.Profiler.enabled = true;
++                Debug.Log($"[SimLdm] profiler: UnityEngine.Profiling.Profiler.enabled={UnityEngine.Profiling.Profiler.enabled}");
++            }
++            _startRealtime = Time.realtimeSinceStartup;
++            InstallPlayerLoop();
++            WriteRunInfo(config);
++            Debug.Log($"[SimLdm] profiler started: development={Debug.isDebugBuild} vehicle_log={_vehicles != null} " +
++                      $"every={_vehicleEveryNSteps} gc_incremental={UnityEngine.Scripting.GarbageCollector.isIncremental} " +
++                      $"stopwatch_hz={Stopwatch.Frequency}");
++        }
++
++        void WriteRunInfo(SimLdmConfig config)
++        {
++            var c = CultureInfo.InvariantCulture;
++            var lines = new List<string>
++            {
++                "key,value",
++                $"development_build,{Debug.isDebugBuild}",
++                $"unity_version,{Application.unityVersion}",
++                $"gc_incremental,{GarbageCollector.isIncremental}",
++                $"gc_mode,{GarbageCollector.GCMode}",
++                $"incremental_time_slice_ns,{GarbageCollector.incrementalTimeSliceNanoseconds.ToString(c)}",
++                $"fixed_delta_time,{Time.fixedDeltaTime.ToString("R", c)}",
++                $"maximum_delta_time,{Time.maximumDeltaTime.ToString("R", c)}",
++                $"vsync_count_at_start,{QualitySettings.vSyncCount}",
++                $"processor_count,{SystemInfo.processorCount}",
++                $"stopwatch_frequency,{Stopwatch.Frequency}",
++                $"disable_lidar,{config.Profile.DisableLidar}",
++                $"disable_managers,{config.Profile.DisableManagers}",
++                $"enable_unity_profiler,{config.Profile.EnableUnityProfiler}",
++                $"unity_profiler_enabled,{UnityEngine.Profiling.Profiler.enabled}",
++                $"lidar_sensors,{FindObjectsByType<RGLUnityPlugin.LidarSensor>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length}",
++            };
++            File.WriteAllLines(Path.Combine(_logDir, "awsim_profile_info.csv"), lines);
++        }
++
++        void WriteLanes()
++        {
++            var c = CultureInfo.InvariantCulture;
++            var lanes = FindObjectsByType<TrafficLane>(FindObjectsSortMode.InstanceID);
++            using (var w = new StreamWriter(Path.Combine(_logDir, "awsim_profile_lanes.csv"), false))
++            {
++                w.WriteLine("lane,name,intersection,first_x,first_y,last_x,last_y,right_of_way_lanes");
++                for (int i = 0; i < lanes.Length; i++)
++                {
++                    var lane = lanes[i];
++                    _laneIndex[lane.GetInstanceID()] = i;
++                    var wps = lane.Waypoints;
++                    Vector3 first = wps != null && wps.Length > 0 ? Ros2Utility.UnityToRos2Position(wps[0]) : Vector3.zero;
++                    Vector3 last = wps != null && wps.Length > 0 ? Ros2Utility.UnityToRos2Position(wps[wps.Length - 1]) : Vector3.zero;
++                    w.WriteLine(string.Join(",", i.ToString(c), lane.name, lane._intersectionLane ? "1" : "0",
++                        (first.x + _mgrsX).ToString("F2", c), (first.y + _mgrsY).ToString("F2", c),
++                        (last.x + _mgrsX).ToString("F2", c), (last.y + _mgrsY).ToString("F2", c),
++                        (lane.RightOfWayLanes != null ? lane.RightOfWayLanes.Count : 0).ToString(c)));
++                }
++            }
++        }
++
++        static PlayerLoopSystem Stamp<T>(PlayerLoopSystem.UpdateFunction function)
++        {
++            return new PlayerLoopSystem { type = typeof(T), updateDelegate = function };
++        }
++
++        void InstallPlayerLoop()
++        {
++            _originalLoop = PlayerLoop.GetCurrentPlayerLoop();
++            var loop = PlayerLoop.GetCurrentPlayerLoop();
++            var missing = new List<string>();
++            var phases = loop.subSystemList;
++            for (int i = 0; i < phases.Length; i++)
++            {
++                var phase = phases[i];
++                var subs = new List<PlayerLoopSystem>(phase.subSystemList ?? new PlayerLoopSystem[0]);
++                if (phase.type == typeof(PL.Initialization))
++                    subs.Insert(0, Stamp<StampFrameBegin>(OnFrameBegin));
++                else if (phase.type == typeof(PL.EarlyUpdate))
++                    subs.Insert(0, Stamp<StampEarlyBegin>(() => _tEarly = Stopwatch.GetTimestamp()));
++                else if (phase.type == typeof(PL.FixedUpdate))
++                {
++                    Around(subs, typeof(PL.FixedUpdate.ScriptRunBehaviourFixedUpdate),
++                           Stamp<StampFixedScriptsBegin>(() => _tFixedScripts = Stopwatch.GetTimestamp()),
++                           Stamp<StampFixedScriptsEnd>(() => _tFixedScriptsEnd = Stopwatch.GetTimestamp()), missing);
++                    Around(subs, typeof(PL.FixedUpdate.PhysicsFixedUpdate), null,
++                           Stamp<StampFixedPhysicsEnd>(() => _tFixedPhysicsEnd = Stopwatch.GetTimestamp()), missing);
++                    subs.Insert(0, Stamp<StampFixedBegin>(OnFixedBegin));
++                    subs.Add(Stamp<StampFixedEnd>(OnFixedEnd));
++                }
++                else if (phase.type == typeof(PL.PreUpdate))
++                    subs.Insert(0, Stamp<StampPreUpdateBegin>(() => _tPreUpdate = Stopwatch.GetTimestamp()));
++                else if (phase.type == typeof(PL.Update))
++                {
++                    Around(subs, typeof(PL.Update.ScriptRunBehaviourUpdate),
++                           Stamp<StampUpdateScriptsBegin>(() => _tUpdateScripts = Stopwatch.GetTimestamp()),
++                           Stamp<StampUpdateScriptsEnd>(() => _updateScriptsTicks += Stopwatch.GetTimestamp() - _tUpdateScripts), missing);
++                    subs.Insert(0, Stamp<StampUpdateBegin>(OnUpdateBegin));
++                }
++                else if (phase.type == typeof(PL.PreLateUpdate))
++                {
++                    Around(subs, typeof(PL.PreLateUpdate.ScriptRunBehaviourLateUpdate),
++                           Stamp<StampLateScriptsBegin>(() => _tLateScripts = Stopwatch.GetTimestamp()),
++                           Stamp<StampLateScriptsEnd>(() => _lateScriptsTicks += Stopwatch.GetTimestamp() - _tLateScripts), missing);
++                    subs.Insert(0, Stamp<StampPreLateBegin>(() => _tPreLate = Stopwatch.GetTimestamp()));
++                }
++                else if (phase.type == typeof(PL.PostLateUpdate))
++                {
++                    Around(subs, typeof(PL.PostLateUpdate.FinishFrameRendering),
++                           Stamp<StampRenderBegin>(() => _tRender = Stopwatch.GetTimestamp()),
++                           Stamp<StampRenderEnd>(() => _renderTicks += Stopwatch.GetTimestamp() - _tRender), missing);
++                    subs.Insert(0, Stamp<StampPostLateBegin>(() => _tPostLate = Stopwatch.GetTimestamp()));
++                    subs.Add(Stamp<StampPostLateEnd>(() => _tPostLateEnd = Stopwatch.GetTimestamp()));
++                }
++                else
++                    continue;
++                phase.subSystemList = subs.ToArray();
++                phases[i] = phase;
++            }
++            loop.subSystemList = phases;
++            PlayerLoop.SetPlayerLoop(loop);
++            _loopInstalled = true;
++            if (missing.Count > 0)
++                Debug.LogWarning($"[SimLdm] profiler: player loop systems not found: {string.Join(", ", missing)}");
++        }
++
++        static void Around(List<PlayerLoopSystem> subs, Type target, PlayerLoopSystem? before, PlayerLoopSystem? after,
++                           List<string> missing)
++        {
++            int index = subs.FindIndex(s => s.type == target);
++            if (index < 0)
++            {
++                missing.Add(target.FullName);
++                return;
++            }
++            if (after.HasValue)
++                subs.Insert(index + 1, after.Value);
++            if (before.HasValue)
++                subs.Insert(index, before.Value);
++        }
++
++        void OnFrameBegin()
++        {
++            long now = Stopwatch.GetTimestamp();
++            if (_tFrame != 0)
++                FinishFrame(now);
++            _tFrame = now;
++            _frameWallUs = SimLdmClock.NowUs();
++            _tEarly = _tFirstFixed = _tPreUpdate = _tUpdate = _tPreLate = _tPostLate = _tPostLateEnd = 0;
++            _updateScriptsTicks = _lateScriptsTicks = _renderTicks = 0;
++            _fixedTicks = _fixedMaxTicks = _fixedScriptsTicks = _fixedPhysicsTicks = 0;
++            _stepsInFrame = 0;
++            _nSum = _stoppedSum = _kSum = 0;
++            Array.Clear(_phaseSum, 0, _phaseSum.Length);
++            _scans0 = RightOfWayCheckCounters.Scans;
++            _pairs0 = RightOfWayCheckCounters.PairChecks;
++            _close0 = RightOfWayCheckCounters.ClosePairs;
++            _intersect0 = RightOfWayCheckCounters.IntersectChecks;
++            _gcAtFrameStart = GC.CollectionCount(0);
++            _gcTotalKb = GC.GetTotalMemory(false) / 1024.0;
++            _selfTicks += Stopwatch.GetTimestamp() - now;
++        }
++
++        void OnUpdateBegin()
++        {
++            _tUpdate = Stopwatch.GetTimestamp();
++            _frameCount = Time.frameCount;
++            _simTime = Time.timeAsDouble;
++            _dtSim = Time.deltaTime;
++            _dtUnscaled = Time.unscaledDeltaTime;
++        }
++
++        void OnFixedBegin()
++        {
++            _tFixed = Stopwatch.GetTimestamp();
++            if (_stepsInFrame == 0)
++                _tFirstFixed = _tFixed;
++            _tFixedScripts = _tFixedScriptsEnd = _tFixedPhysicsEnd = 0;
++            _stepScans0 = RightOfWayCheckCounters.Scans;
++            _stepPairs0 = RightOfWayCheckCounters.PairChecks;
++            _stepClose0 = RightOfWayCheckCounters.ClosePairs;
++            _stepIntersect0 = RightOfWayCheckCounters.IntersectChecks;
++        }
++
++        void OnFixedEnd()
++        {
++            long end = Stopwatch.GetTimestamp();
++            long total = end - _tFixed;
++            long scripts = _tFixedScripts != 0 && _tFixedScriptsEnd != 0 ? _tFixedScriptsEnd - _tFixedScripts : 0;
++            long physics = _tFixedScriptsEnd != 0 && _tFixedPhysicsEnd != 0 ? _tFixedPhysicsEnd - _tFixedScriptsEnd : 0;
++            _fixedTicks += total;
++            if (total > _fixedMaxTicks)
++                _fixedMaxTicks = total;
++            _fixedScriptsTicks += scripts;
++            _fixedPhysicsTicks += physics;
++            var row = _steps.Rent();
++            row[0] = Time.frameCount;
++            row[1] = _stepsInFrame;
++            row[2] = Time.fixedTimeAsDouble;
++            row[3] = total * UsPerTick;
++            row[4] = scripts * UsPerTick;
++            row[5] = physics * UsPerTick;
++            row[6] = _nLast;
++            row[7] = _stoppedLast;
++            row[8] = _kLast;
++            row[9] = _yieldingLast;
++            row[10] = RightOfWayCheckCounters.Scans - _stepScans0;
++            row[11] = RightOfWayCheckCounters.PairChecks - _stepPairs0;
++            row[12] = RightOfWayCheckCounters.ClosePairs - _stepClose0;
++            row[13] = RightOfWayCheckCounters.IntersectChecks - _stepIntersect0;
++            _steps.Write(row);
++            _stepsInFrame++;
++            _selfTicks += Stopwatch.GetTimestamp() - end;
++        }
++
++        void FinishFrame(long nextFrameStart)
++        {
++            double Ms(long ticks) => ticks * UsPerTick / 1000.0;
++            double Span(long from, long to) => from != 0 && to != 0 ? Ms(to - from) : double.NaN;
++            long fixedOrPre = _tFirstFixed != 0 ? _tFirstFixed : _tPreUpdate;
++            var row = _frames.Rent();
++            int i = 0;
++            row[i++] = _frameCount;
++            row[i++] = _frameWallUs;
++            row[i++] = _simTime;
++            row[i++] = _dtSim * 1000.0;
++            row[i++] = _dtUnscaled * 1000.0;
++            row[i++] = Ms(nextFrameStart - _tFrame);
++            row[i++] = _stepsInFrame;
++            row[i++] = Ms(_fixedTicks);
++            row[i++] = Ms(_fixedMaxTicks);
++            row[i++] = Ms(_fixedScriptsTicks);
++            row[i++] = Ms(_fixedPhysicsTicks);
++            row[i++] = Span(_tFrame, fixedOrPre);
++            row[i++] = _tFirstFixed != 0 ? Span(_tFirstFixed, _tPreUpdate) : 0.0;
++            row[i++] = Span(_tPreUpdate, _tUpdate);
++            row[i++] = Span(_tUpdate, _tPreLate);
++            row[i++] = Ms(_updateScriptsTicks);
++            row[i++] = Span(_tPreLate, _tPostLate);
++            row[i++] = Ms(_lateScriptsTicks);
++            row[i++] = Span(_tPostLate, _tPostLateEnd);
++            row[i++] = Ms(_renderTicks);
++            row[i++] = _tPostLateEnd != 0 ? Ms(nextFrameStart - _tPostLateEnd) : double.NaN;
++            row[i++] = GC.CollectionCount(0) - _gcAtFrameStart;
++            row[i++] = _gcTotalKb;
++            row[i++] = _nSum;
++            row[i++] = _stoppedSum;
++            row[i++] = _kSum;
++            for (int p = 1; p < _phaseSum.Length; p++)
++                row[i++] = _phaseSum[p];
++            row[i++] = _nLast;
++            row[i++] = _stoppedLast;
++            row[i++] = _kLast;
++            row[i++] = RightOfWayCheckCounters.Scans - _scans0;
++            row[i++] = RightOfWayCheckCounters.PairChecks - _pairs0;
++            row[i++] = RightOfWayCheckCounters.ClosePairs - _close0;
++            row[i++] = RightOfWayCheckCounters.IntersectChecks - _intersect0;
++            row[i++] = Ms(_selfTicks);
++            _frames.Write(row);
++            _selfTicks = 0;
++            ReadMarkers(_frameCount - 1);
++        }
++
++        void ReadMarkers(int frame)
++        {
++            if (_markerScans < MarkerScanTimes.Length && Time.realtimeSinceStartup - _startRealtime >= MarkerScanTimes[_markerScans])
++            {
++                ScanMarkers();
++                _markerScans++;
++            }
++            for (int index = 0; index < _markers.Count; index++)
++            {
++                var marker = _markers[index];
++                double value;
++                long count;
++                if (marker.Api == "recorder")
++                {
++                    if (!marker.Recorder.Valid || marker.Recorder.Count == 0)
++                        continue;
++                    var sample = marker.Recorder.GetSample(0);
++                    value = sample.Value;
++                    count = sample.Count;
++                }
++                else
++                {
++                    if (!marker.Legacy.isValid)
++                        continue;
++                    value = marker.Legacy.elapsedNanoseconds;
++                    count = marker.Legacy.sampleBlockCount;
++                }
++                if (value == 0 && count == 0)
++                    continue;
++                var row = _markerRows.Rent();
++                row[0] = frame;
++                row[1] = index;
++                row[2] = marker.Unit == "TimeNanoseconds" || marker.Api == "legacy" ? value / 1000.0 : value;
++                row[3] = count;
++                _markerRows.Write(row);
++            }
++        }
++
++        void ScanMarkers()
++        {
++            _handles.Clear();
++            ProfilerRecorderHandle.GetAvailable(_handles);
++            var c = CultureInfo.InvariantCulture;
++            float since = Time.realtimeSinceStartup - _startRealtime;
++            bool dump = _markerScans == DumpScanA || _markerScans == DumpScanB;
++            StreamWriter dumpWriter = null;
++            if (dump)
++            {
++                string path = Path.Combine(_logDir, "awsim_profile_available_markers.csv");
++                bool exists = File.Exists(path);
++                dumpWriter = new StreamWriter(path, true);
++                if (!exists)
++                    dumpWriter.WriteLine("realtime_s,name,category,unit,data_type,flags");
++            }
++            foreach (var handle in _handles)
++            {
++                var d = ProfilerRecorderHandle.GetDescription(handle);
++                string name = d.Name;
++                if (dumpWriter != null)
++                    dumpWriter.WriteLine(string.Join(",", since.ToString("F1", c), Csv(name), Csv(d.Category.Name),
++                                                     d.UnitType.ToString(), d.DataType.ToString(), d.Flags.ToString().Replace(",", "|")));
++                if (_markerNames.Contains(name) || _markers.Count >= MaxMarkers || !Wanted(name))
++                    continue;
++                var options = ProfilerRecorderOptions.Default;
++                if (d.UnitType == ProfilerMarkerDataUnit.TimeNanoseconds)
++                    options |= ProfilerRecorderOptions.CollectOnlyOnCurrentThread;
++                var recorder = new ProfilerRecorder(handle, 1, options);
++                recorder.Start();
++                AddMarker(new Marker { Name = name, Category = d.Category.Name, Unit = d.UnitType.ToString(), Api = "recorder", Recorder = recorder });
++            }
++            dumpWriter?.Dispose();
++            foreach (var name in DefaultMarkers)
++            {
++                if (_markerNames.Contains(name))
++                    continue;
++                var byName = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, name, 1,
++                                                       ProfilerRecorderOptions.Default | ProfilerRecorderOptions.CollectOnlyOnCurrentThread);
++                if (byName.Valid)
++                {
++                    AddMarker(new Marker { Name = name, Category = "Scripts?", Unit = "TimeNanoseconds", Api = "recorder", Recorder = byName });
++                    continue;
++                }
++                byName.Dispose();
++                var legacy = UnityEngine.Profiling.Recorder.Get(name);
++                if (legacy == null || !legacy.isValid)
++                    continue;
++                legacy.enabled = true;
++                AddMarker(new Marker { Name = name, Category = "", Unit = "TimeNanoseconds", Api = "legacy", Legacy = legacy });
++            }
++        }
++
++        bool Wanted(string name)
++        {
++            if (name == "GC.Alloc")
++                return false;
++            if (_wantedMarkers.Contains(name))
++                return true;
++            foreach (var pattern in MarkerPatterns)
++                if (name.Contains(pattern))
++                    return true;
++            return false;
++        }
++
++        void AddMarker(Marker marker)
++        {
++            _markerNames.Add(marker.Name);
++            _markers.Add(marker);
++            var c = CultureInfo.InvariantCulture;
++            _markerIndex.WriteLine(string.Join(",", (_markers.Count - 1).ToString(c), Csv(marker.Name), Csv(marker.Category),
++                                               marker.Unit, marker.Api, (Time.realtimeSinceStartup - _startRealtime).ToString("F1", c)));
++            _markerIndex.Flush();
++        }
++
++        static string Csv(string s)
++        {
++            if (s == null)
++                return "";
++            return s.IndexOfAny(new[] { ',', '"' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
++        }
++
++        static readonly ProfilerMarker s_FixedUpdate = new ProfilerMarker("SimLdmProfiler.FixedUpdate");
++
++        void FixedUpdate()
++        {
++            using var whole = s_FixedUpdate.Auto();
++            long t0 = Stopwatch.GetTimestamp();
++            var states = _trafficSimulator != null ? _trafficSimulator.VehicleStates : null;
++            int n = 0, stopped = 0, k = 0, yielding = 0;
++            if (states != null)
++            {
++                for (int i = 0; i < states.Count; i++)
++                {
++                    var state = states[i];
++                    if (state == null || state.ShouldDespawn || state.Vehicle == null)
++                        continue;
++                    n++;
++                    if (state.Speed < 0.1f)
++                        stopped++;
++                    int phase = (int)state.YieldPhase;
++                    if (phase == 0)
++                        continue;
++                    k++;
++                    if (phase < _phaseSum.Length)
++                        _phaseSum[phase]++;
++                    if (IsYielding(state.YieldPhase))
++                        yielding++;
++                }
++            }
++            _nLast = n;
++            _stoppedLast = stopped;
++            _kLast = k;
++            _yieldingLast = yielding;
++            _nSum += n;
++            _stoppedSum += stopped;
++            _kSum += k;
++            if (_vehicles != null && states != null && _fixedStepCount % _vehicleEveryNSteps == 0)
++                WriteVehicles(states);
++            _fixedStepCount++;
++            _selfTicks += Stopwatch.GetTimestamp() - t0;
++        }
++
++        static bool IsYielding(NpcVehicleYieldPhase phase)
++        {
++            return phase != NpcVehicleYieldPhase.None && phase != NpcVehicleYieldPhase.EnteringIntersection &&
++                   phase != NpcVehicleYieldPhase.AtIntersection;
++        }
++
++        void WriteVehicles(IReadOnlyList<NpcVehicleInternalState> states)
++        {
++            _vehicleIds.Clear();
++            for (int i = 0; i < states.Count; i++)
++            {
++                var state = states[i];
++                if (state != null && state.Vehicle != null && state.Vehicle.NpcVehicle != null)
++                    _vehicleIds[state.Vehicle.NpcVehicle.RigidBodyTransform] = state.Vehicle.Id;
++            }
++            double t = Time.timeAsDouble;
++            for (int i = 0; i < states.Count; i++)
++            {
++                var state = states[i];
++                if (state == null || state.ShouldDespawn || state.Vehicle == null)
++                    continue;
++                Vector3 p = Ros2Utility.UnityToRos2Position(state.Position);
++                double dominating = -1;
++                if (IsYielding(state.YieldPhase) && state.DominatingVehicle != null)
++                {
++                    if (_vehicleIds.TryGetValue(state.DominatingVehicle, out uint id))
++                        dominating = id;
++                    else if (state.DominatingVehicle == _egoTransform)
++                        dominating = 0;
++                    else
++                        dominating = -2;
++                }
++                var lanes = state.FollowingLanes;
++                var lane = lanes != null && lanes.Count > 0 ? lanes[0] : null;
++                var row = _vehicles.Rent();
++                row[0] = t;
++                row[1] = state.Vehicle.Id;
++                row[2] = p.x + _mgrsX;
++                row[3] = p.y + _mgrsY;
++                row[4] = state.Speed;
++                row[5] = (int)state.YieldPhase;
++                row[6] = lane != null && lane._intersectionLane ? 1 : 0;
++                row[7] = state.IsStoppedByFrontVehicle ? 1 : 0;
++                row[8] = dominating;
++                row[9] = lane != null && _laneIndex.TryGetValue(lane.GetInstanceID(), out int laneIndex) ? laneIndex : -1;
++                _vehicles.Write(row);
++            }
++        }
++
++        void OnDestroy()
++        {
++            if (_loopInstalled)
++            {
++                PlayerLoop.SetPlayerLoop(_originalLoop);
++                _loopInstalled = false;
++            }
++            RightOfWayCheckCounters.Enabled = false;
++            foreach (var marker in _markers)
++                if (marker.Api == "recorder")
++                    marker.Recorder.Dispose();
++            _frames?.Dispose();
++            _steps?.Dispose();
++            _markerRows?.Dispose();
++            _vehicles?.Dispose();
++            _markerIndex?.Dispose();
++        }
++
++        sealed class PooledCsv : IDisposable
++        {
++            readonly BlockingCollection<double[]> _queue = new BlockingCollection<double[]>(new ConcurrentQueue<double[]>());
++            readonly ConcurrentQueue<double[]> _pool = new ConcurrentQueue<double[]>();
++            readonly int _width;
++            readonly StreamWriter _writer;
++            readonly Thread _thread;
++
++            public PooledCsv(string path, string[] header)
++            {
++                _width = header.Length;
++                _writer = new StreamWriter(path, false, new UTF8Encoding(false), 1 << 16);
++                _writer.WriteLine(string.Join(",", header));
++                _thread = new Thread(Run) { IsBackground = true, Name = $"SimLdmProfiler-{Path.GetFileName(path)}" };
++                _thread.Start();
++            }
++
++            public double[] Rent()
++            {
++                return _pool.TryDequeue(out var row) ? row : new double[_width];
++            }
++
++            public void Write(double[] row)
++            {
++                if (!_queue.IsAddingCompleted)
++                    _queue.Add(row);
++            }
++
++            void Run()
++            {
++                var c = CultureInfo.InvariantCulture;
++                var sb = new StringBuilder(512);
++                foreach (var row in _queue.GetConsumingEnumerable())
++                {
++                    sb.Clear();
++                    for (int i = 0; i < row.Length; i++)
++                    {
++                        if (i > 0)
++                            sb.Append(',');
++                        double v = row[i];
++                        if (!double.IsNaN(v))
++                            sb.Append(v.ToString("0.###", c));
++                    }
++                    _writer.WriteLine(sb.ToString());
++                    Array.Clear(row, 0, row.Length);
++                    _pool.Enqueue(row);
++                    if (_queue.Count == 0)
++                        _writer.Flush();
++                }
++                _writer.Flush();
++                _writer.Dispose();
++            }
++
++            public void Dispose()
++            {
++                _queue.CompleteAdding();
++                _thread.Join(3000);
++            }
++        }
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmProfiler.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmProfiler.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..d89e8f371de9f91e4bb92ee49233c057d0bd85d2
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmProfiler.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: 2579a1e6cdf0ca8ca9d979ce8e64df49
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmScenarioActors.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmScenarioActors.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..affdf6b59caf430da14c462b7daa80d4d4650138
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmScenarioActors.cs
+@@ -0,0 +1,453 @@
++using System;
++using System.Collections.Concurrent;
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using System.Linq;
++using System.Threading;
++using Awsim.Common;
++using Awsim.Entity;
++using Awsim.Usecase.TrafficSimulation;
++using UnityEngine;
++
++namespace Awsim.Usecase.SimLdm
++{
++    [DefaultExecutionOrder(50)]
++    public class SimLdmScenarioActors : MonoBehaviour
++    {
++        public const uint IdBase = 2000000;
++
++        const float GroundSearchHeight = 3f;
++        const float GroundSearchDistance = 10f;
++        const double HeadingHalfSpanM = 1.0;
++
++        public class Actor
++        {
++            public SimLdmScenarioActorConfig Config;
++            public TrafficSimNpcVehicle Vehicle;
++            public Pedestrian Pedestrian;
++            public Rigidbody PedestrianBody;
++            public Bounds Bounds;
++            public double[] PathX;
++            public double[] PathY;
++            public double[] PathS;
++            public double[] PathZ;
++            public double[] EgoPathX;
++            public double[] EgoPathY;
++            public double[] EgoPathS;
++            public double TriggerEgoS;
++            public double S;
++            public double Speed;
++            public double Acceleration;
++            public bool Triggered;
++            public bool ReachedEnd;
++
++            public float SpeedForLdm => (float)Speed;
++            public float AccelerationForLdm => (float)Acceleration;
++            public bool Exists => Vehicle != null || Pedestrian != null;
++            public uint Id;
++        }
++
++        readonly List<Actor> _actors = new List<Actor>();
++        AccelVehicle _ego;
++        Transform _egoTransform;
++        double _mgrsX;
++        double _mgrsY;
++        double _mgrsZ;
++        CsvLog _trajectoryLog;
++        CsvLog _eventLog;
++
++        public IReadOnlyList<Actor> Actors => _actors;
++
++        public void Initialize(IReadOnlyList<SimLdmScenarioActorConfig> configs, TrafficSimulator trafficSimulator,
++                               SimLdmPedestrianConfig pedestrianConfig, string logDir)
++        {
++            var mgrs = MgrsPosition.Instance.Mgrs.Position;
++            _mgrsX = mgrs.x;
++            _mgrsY = mgrs.y;
++            _mgrsZ = mgrs.z;
++            var egoVehicle = FindFirstObjectByType<Awsim.Scene.AutowareSimulationDemo.EgoVehicle>();
++            if (egoVehicle != null)
++            {
++                _ego = egoVehicle.Vehicle;
++                _egoTransform = _ego.transform;
++            }
++            else
++                Debug.LogError("[SimLdm] no EgoVehicle in the scene; scenario actors are never triggered");
++
++            var prefabs = trafficSimulator.NpcVehiclePrefabs.Where(e => e != null).ToList();
++            var scenePedestrians = FindObjectsByType<Pedestrian>(FindObjectsSortMode.None).OrderBy(e => e.name).ToList();
++            var placed = new SimLdmScenarioActorLog();
++            for (int i = 0; i < configs.Count; i++)
++            {
++                var config = configs[i];
++                bool isPedestrian = config.Kind == SimLdmScenarioActorConfig.KindPedestrian;
++                if (!isPedestrian && config.Kind != SimLdmScenarioActorConfig.KindVehicle)
++                {
++                    Debug.LogError($"[SimLdm] scenario actor {config.Name}: unknown Kind '{config.Kind}'");
++                    continue;
++                }
++                var prefab = isPedestrian ? null : prefabs.FirstOrDefault(e => e.name.StartsWith(config.Prefab));
++                var template = isPedestrian ? scenePedestrians.FirstOrDefault(e => e.name.StartsWith(config.Prefab)) : null;
++                if (prefab == null && template == null)
++                {
++                    var available = isPedestrian ? scenePedestrians.Select(e => e.name) : prefabs.Select(e => e.name);
++                    Debug.LogError($"[SimLdm] scenario actor {config.Name}: no {config.Kind} named '{config.Prefab}' " +
++                                   $"(available: {string.Join(", ", available)})");
++                    continue;
++                }
++                if (config.Path.Count < 2 || (config.TriggerType == SimLdmScenarioActorConfig.TriggerEgoTimeToPoint && config.EgoPath.Count < 2))
++                {
++                    Debug.LogError($"[SimLdm] scenario actor {config.Name}: Path and EgoPath need two points or more");
++                    continue;
++                }
++                var bounds = isPedestrian
++                    ? new Bounds(new Vector3(0f, pedestrianConfig.HeightM / 2f, 0f),
++                                 new Vector3(pedestrianConfig.WidthM, pedestrianConfig.HeightM, pedestrianConfig.LengthM))
++                    : prefab.NpcVehicle.Bounds;
++                var actor = new Actor { Config = config, Bounds = bounds, S = config.StartS, Speed = config.InitialSpeed };
++                ToArrays(config.Path, out actor.PathX, out actor.PathY, out actor.PathS);
++                actor.PathZ = config.Path.Select(p => p.Z).ToArray();
++                if (config.EgoPath.Count >= 2)
++                {
++                    ToArrays(config.EgoPath, out actor.EgoPathX, out actor.EgoPathY, out actor.EgoPathS);
++                    actor.TriggerEgoS = Project(actor.EgoPathX, actor.EgoPathY, actor.EgoPathS, config.TriggerPoint.X, config.TriggerPoint.Y);
++                }
++
++                PoseAt(actor, actor.S, out var center, out var rotation);
++                var origin = OriginOf(actor, center, rotation);
++                if (Physics.Raycast(origin + Vector3.up * GroundSearchHeight, Vector3.down, out var hit,
++                                    GroundSearchDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
++                    origin.y = hit.point.y;
++                else
++                    Debug.LogWarning($"[SimLdm] scenario actor {config.Name}: no ground below {origin}; placed at the path height");
++
++                uint id = IdBase + (uint)i;
++                actor.Id = id;
++                string prefabName;
++                if (isPedestrian)
++                {
++                    var pedestrian = Instantiate(template, origin, rotation, transform);
++                    var walker = pedestrian.GetComponent<SimplePedestrianWalkerController>();
++                    if (walker != null)
++                        Destroy(walker);
++                    pedestrian.name = $"{template.name}_actor_{id}";
++                    pedestrian.Initialize();
++                    pedestrian.PoseInput = new Pose(origin, rotation);
++                    actor.Pedestrian = pedestrian;
++                    actor.PedestrianBody = pedestrian.GetComponent<Rigidbody>();
++                    prefabName = template.name;
++                }
++                else
++                {
++                    var vehicle = Instantiate(prefab, origin, rotation, transform);
++                    vehicle.name = $"{prefab.name}_actor_{id}";
++                    vehicle.Initialize(id);
++                    vehicle.NpcVehicle.PoseInput = new Pose(origin, rotation);
++                    actor.Vehicle = vehicle;
++                    prefabName = prefab.name;
++                }
++                _actors.Add(actor);
++
++                Vector3 size = actor.Bounds.size;
++                placed.actors.Add(new SimLdmScenarioActorRecord
++                {
++                    id = id, name = config.Name, kind = config.Kind, prefab = prefabName, length = size.z, width = size.x, height = size.y,
++                    start_s = config.StartS, trigger_ego_s = actor.TriggerEgoS, path_length = actor.PathS[actor.PathS.Length - 1],
++                });
++                Debug.Log($"[SimLdm] scenario actor {id} ({config.Name}): {config.Kind} {prefabName} s={config.StartS:F1}/{actor.PathS[actor.PathS.Length - 1]:F1} m " +
++                          $"trigger={config.TriggerType} T={config.TriggerTimeSec:F2}s ego_s={actor.TriggerEgoS:F1} m " +
++                          $"then a={config.Acceleration:F2} v={config.TargetSpeed:F2}");
++            }
++            if (!string.IsNullOrEmpty(logDir))
++            {
++                Directory.CreateDirectory(logDir);
++                File.WriteAllText(Path.Combine(logDir, "awsim_scenario_actors.json"), JsonUtility.ToJson(placed, true));
++                _trajectoryLog = new CsvLog(Path.Combine(logDir, "awsim_trajectory.csv"),
++                    "t_sim_s,stamp_sec,stamp_nanosec,t_wall_us,entity,id,x,y,z,yaw_deg,speed,s,triggered");
++                _eventLog = new CsvLog(Path.Combine(logDir, "awsim_scenario_events.csv"),
++                    "t_sim_s,stamp_sec,stamp_nanosec,t_wall_us,event,id,name,actor_s,ego_x,ego_y,ego_yaw_deg,ego_speed,ego_s,ego_distance,ego_time_to_point");
++            }
++        }
++
++        void FixedUpdate()
++        {
++            double dt = Time.fixedDeltaTime;
++            double tSim = Time.timeAsDouble;
++            long tWallUs = SimLdmClock.NowUs();
++            int stampSec = 0;
++            uint stampNanosec = 0;
++            if (AwsimRos2Node.GetTimeSource() != null)
++                AwsimRos2Node.GetTime(out stampSec, out stampNanosec);
++
++            double egoX = 0, egoY = 0, egoZ = 0, egoYaw = 0, egoSpeed = 0;
++            if (_ego != null)
++            {
++                Vector3 p = Ros2Utility.UnityToRos2Position(_egoTransform.position);
++                egoX = p.x + _mgrsX;
++                egoY = p.y + _mgrsY;
++                egoZ = p.z + _mgrsZ;
++                egoYaw = -_egoTransform.eulerAngles.y;
++                egoSpeed = _ego.Speed;
++                double egoS = _actors.Count > 0 && _actors[0].EgoPathS != null
++                    ? Project(_actors[0].EgoPathX, _actors[0].EgoPathY, _actors[0].EgoPathS, egoX, egoY) : double.NaN;
++                _trajectoryLog?.Write(Row(tSim, stampSec, stampNanosec, tWallUs, "ego", 0, egoX, egoY, egoZ, egoYaw, egoSpeed, egoS, false));
++            }
++            foreach (var actor in _actors)
++            {
++                if (!actor.Exists)
++                    continue;
++                BoxCenter(actor, out Vector3 center, out Quaternion rotation);
++                Vector3 c = Ros2Utility.UnityToRos2Position(center);
++                _trajectoryLog?.Write(Row(tSim, stampSec, stampNanosec, tWallUs, "actor", actor.Id, c.x + _mgrsX, c.y + _mgrsY,
++                                          c.z + _mgrsZ, -rotation.eulerAngles.y, actor.Speed, actor.S, actor.Triggered));
++            }
++
++            foreach (var actor in _actors)
++            {
++                if (!actor.Exists)
++                    continue;
++                if (!actor.Triggered && _ego != null && ShouldTrigger(actor, egoX, egoY, egoSpeed, out double egoS, out double distance))
++                {
++                    actor.Triggered = true;
++                    _eventLog?.Write(EventRow(tSim, stampSec, stampNanosec, tWallUs, "trigger", actor, egoX, egoY, egoYaw, egoSpeed,
++                                              egoS, distance, egoSpeed > 0 ? distance / egoSpeed : double.PositiveInfinity));
++                    Debug.Log($"[SimLdm] scenario actor {actor.Id} triggered at t={tSim:F2}s: ego=({egoX:F2}, {egoY:F2}) " +
++                              $"v={egoSpeed:F2} m/s distance={distance:F2} m");
++                }
++                Advance(actor, dt);
++                if (!actor.ReachedEnd && actor.S >= actor.PathS[actor.PathS.Length - 1])
++                {
++                    actor.ReachedEnd = true;
++                    _eventLog?.Write(EventRow(tSim, stampSec, stampNanosec, tWallUs, "path_end", actor, egoX, egoY, egoYaw, egoSpeed,
++                                              double.NaN, double.NaN, double.NaN));
++                }
++                PoseAt(actor, actor.S, out var center, out var rotation);
++                if (actor.Pedestrian != null)
++                {
++                    actor.Pedestrian.PoseInput = new Pose(OriginOf(actor, center, rotation), rotation);
++                    actor.Pedestrian.OnFixedUpdate();
++                    continue;
++                }
++                actor.Vehicle.NpcVehicle.PoseInput = new Pose(OriginOf(actor, center, rotation), rotation);
++                actor.Vehicle.OnFixedUpdate();
++            }
++        }
++
++        void Update()
++        {
++            foreach (var actor in _actors)
++            {
++                if (actor.Vehicle != null)
++                    actor.Vehicle.OnUpdate();
++                else if (actor.Pedestrian != null)
++                    actor.Pedestrian.OnUpdate();
++            }
++        }
++
++        public static void BoxCenter(Actor actor, out Vector3 center, out Quaternion rotation)
++        {
++            if (actor.Pedestrian != null)
++            {
++                rotation = actor.PedestrianBody.rotation;
++                center = actor.PedestrianBody.position + rotation * actor.Bounds.center;
++                return;
++            }
++            var t = actor.Vehicle.NpcVehicle.transform;
++            rotation = t.rotation;
++            center = t.TransformPoint(actor.Bounds.center);
++        }
++
++        bool ShouldTrigger(Actor actor, double egoX, double egoY, double egoSpeed, out double egoS, out double distance)
++        {
++            egoS = double.NaN;
++            distance = double.NaN;
++            var config = actor.Config;
++            if (config.TriggerType == SimLdmScenarioActorConfig.TriggerImmediate)
++                return true;
++            if (config.TriggerType != SimLdmScenarioActorConfig.TriggerEgoTimeToPoint)
++                return false;
++            egoS = Project(actor.EgoPathX, actor.EgoPathY, actor.EgoPathS, egoX, egoY);
++            distance = actor.TriggerEgoS - egoS;
++            return distance > 0 && egoSpeed >= config.TriggerMinEgoSpeed && distance <= config.TriggerTimeSec * egoSpeed;
++        }
++
++        static void Advance(Actor actor, double dt)
++        {
++            var config = actor.Config;
++            double previous = actor.Speed;
++            if (actor.ReachedEnd)
++                actor.Speed = 0;
++            else if (actor.Triggered)
++            {
++                if (config.Acceleration <= 0)
++                    actor.Speed = config.TargetSpeed;
++                else if (actor.Speed < config.TargetSpeed)
++                    actor.Speed = Math.Min(actor.Speed + config.Acceleration * dt, config.TargetSpeed);
++                else
++                    actor.Speed = Math.Max(actor.Speed - config.Acceleration * dt, config.TargetSpeed);
++            }
++            actor.Acceleration = config.Acceleration > 0 && dt > 0 ? (actor.Speed - previous) / dt : 0;
++            actor.S = Math.Min(actor.S + actor.Speed * dt, actor.PathS[actor.PathS.Length - 1]);
++        }
++
++        void PoseAt(Actor actor, double s, out Vector3 centerUnity, out Quaternion rotation)
++        {
++            Interpolate(actor.PathX, actor.PathY, actor.PathS, s, out double x, out double y);
++            Interpolate(actor.PathX, actor.PathY, actor.PathS, s - HeadingHalfSpanM, out double x0, out double y0);
++            Interpolate(actor.PathX, actor.PathY, actor.PathS, s + HeadingHalfSpanM, out double x1, out double y1);
++            double yawDeg = Math.Atan2(y1 - y0, x1 - x0) * 180.0 / Math.PI;
++            Interpolate(actor.PathZ, actor.PathZ, actor.PathS, s, out double z, out _);
++            centerUnity = Ros2Utility.Ros2ToUnityPosition(new Vector3((float)(x - _mgrsX), (float)(y - _mgrsY), (float)(z - _mgrsZ)));
++            rotation = Quaternion.Euler(0f, -(float)yawDeg, 0f);
++        }
++
++        static Vector3 OriginOf(Actor actor, Vector3 center, Quaternion rotation)
++        {
++            Vector3 offset = rotation * actor.Bounds.center;
++            float y = actor.Vehicle != null ? actor.Vehicle.NpcVehicle.transform.position.y : center.y;
++            return new Vector3(center.x - offset.x, y, center.z - offset.z);
++        }
++
++        static void ToArrays(List<SimLdmPoint> points, out double[] xs, out double[] ys, out double[] ss)
++        {
++            xs = points.Select(p => p.X).ToArray();
++            ys = points.Select(p => p.Y).ToArray();
++            ss = new double[points.Count];
++            for (int i = 1; i < points.Count; i++)
++                ss[i] = ss[i - 1] + Math.Sqrt((xs[i] - xs[i - 1]) * (xs[i] - xs[i - 1]) + (ys[i] - ys[i - 1]) * (ys[i] - ys[i - 1]));
++        }
++
++        static void Interpolate(double[] xs, double[] ys, double[] ss, double s, out double x, out double y)
++        {
++            s = Math.Min(Math.Max(s, 0), ss[ss.Length - 1]);
++            int i = Array.BinarySearch(ss, s);
++            if (i < 0)
++                i = ~i - 1;
++            i = Math.Min(Math.Max(i, 0), ss.Length - 2);
++            double span = ss[i + 1] - ss[i];
++            double f = span > 0 ? (s - ss[i]) / span : 0;
++            x = xs[i] + (xs[i + 1] - xs[i]) * f;
++            y = ys[i] + (ys[i + 1] - ys[i]) * f;
++        }
++
++        static double Project(double[] xs, double[] ys, double[] ss, double x, double y)
++        {
++            double bestDistance = double.PositiveInfinity;
++            double bestS = 0;
++            for (int i = 0; i < xs.Length - 1; i++)
++            {
++                double dx = xs[i + 1] - xs[i];
++                double dy = ys[i + 1] - ys[i];
++                double length2 = dx * dx + dy * dy;
++                double f = length2 > 0 ? Math.Min(Math.Max(((x - xs[i]) * dx + (y - ys[i]) * dy) / length2, 0), 1) : 0;
++                double ex = xs[i] + dx * f - x;
++                double ey = ys[i] + dy * f - y;
++                double d = ex * ex + ey * ey;
++                if (d < bestDistance)
++                {
++                    bestDistance = d;
++                    bestS = ss[i] + f * (ss[i + 1] - ss[i]);
++                }
++            }
++            return bestS;
++        }
++
++        static string Row(double tSim, int sec, uint nanosec, long tWallUs, string entity, uint id, double x, double y, double z,
++                          double yawDeg, double speed, double s, bool triggered)
++        {
++            var c = CultureInfo.InvariantCulture;
++            return string.Join(",", tSim.ToString("F3", c), sec.ToString(c), nanosec.ToString(c), tWallUs.ToString(c), entity,
++                               id.ToString(c), x.ToString("F4", c), y.ToString("F4", c), z.ToString("F3", c),
++                               NormalizeDeg(yawDeg).ToString("F3", c), speed.ToString("F4", c),
++                               double.IsNaN(s) ? "" : s.ToString("F4", c), triggered ? "1" : "0");
++        }
++
++        static string EventRow(double tSim, int sec, uint nanosec, long tWallUs, string name, Actor actor, double egoX, double egoY,
++                               double egoYaw, double egoSpeed, double egoS, double distance, double timeToPoint)
++        {
++            var c = CultureInfo.InvariantCulture;
++            string F(double v, string format) => double.IsNaN(v) || double.IsInfinity(v) ? "" : v.ToString(format, c);
++            return string.Join(",", tSim.ToString("F3", c), sec.ToString(c), nanosec.ToString(c), tWallUs.ToString(c), name,
++                               actor.Id.ToString(c), actor.Config.Name, F(actor.S, "F4"), F(egoX, "F4"), F(egoY, "F4"),
++                               F(NormalizeDeg(egoYaw), "F3"), F(egoSpeed, "F4"), F(egoS, "F4"), F(distance, "F4"), F(timeToPoint, "F4"));
++        }
++
++        static double NormalizeDeg(double deg)
++        {
++            deg %= 360.0;
++            if (deg > 180.0)
++                deg -= 360.0;
++            else if (deg <= -180.0)
++                deg += 360.0;
++            return deg;
++        }
++
++        void OnDestroy()
++        {
++            _trajectoryLog?.Dispose();
++            _eventLog?.Dispose();
++        }
++    }
++
++    public sealed class CsvLog : IDisposable
++    {
++        readonly BlockingCollection<string> _lines = new BlockingCollection<string>(new ConcurrentQueue<string>());
++        readonly StreamWriter _writer;
++        readonly Thread _thread;
++
++        public CsvLog(string path, string header)
++        {
++            _writer = new StreamWriter(path, false);
++            _writer.WriteLine(header);
++            _writer.Flush();
++            _thread = new Thread(Run) { IsBackground = true, Name = $"CsvLog-{Path.GetFileName(path)}" };
++            _thread.Start();
++        }
++
++        public void Write(string line)
++        {
++            if (!_lines.IsAddingCompleted)
++                _lines.Add(line);
++        }
++
++        void Run()
++        {
++            foreach (var line in _lines.GetConsumingEnumerable())
++            {
++                _writer.WriteLine(line);
++                if (_lines.Count == 0)
++                    _writer.Flush();
++            }
++            _writer.Flush();
++            _writer.Dispose();
++        }
++
++        public void Dispose()
++        {
++            _lines.CompleteAdding();
++            _thread.Join(2000);
++        }
++    }
++
++    [Serializable]
++    public class SimLdmScenarioActorRecord
++    {
++        public long id;
++        public string name;
++        public string kind;
++        public string prefab;
++        public float length;
++        public float width;
++        public float height;
++        public double start_s;
++        public double trigger_ego_s;
++        public double path_length;
++    }
++
++    [Serializable]
++    public class SimLdmScenarioActorLog
++    {
++        public List<SimLdmScenarioActorRecord> actors = new List<SimLdmScenarioActorRecord>();
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmScenarioActors.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmScenarioActors.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..1ef859bd7937f82e0cd77c2953a247d88196f067
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmScenarioActors.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: e20d59cc277fe35d99e1992ab1d0cdf5
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSendSchedule.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSendSchedule.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c8c851f96b96a25a6f0ab335610a0bb92bec5ac
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSendSchedule.cs
+@@ -0,0 +1,25 @@
++using UnityEngine;
++
++namespace Awsim.Usecase.SimLdm
++{
++    public static class SimLdmSendSchedule
++    {
++        static int _frame = -1;
++        static bool _due;
++        static double _next;
++
++        public static bool IsDue(SimLdmConfig config)
++        {
++            if (config.SendMode != SimLdmConfig.SendFixedPeriod)
++                return true;
++            if (Time.frameCount == _frame)
++                return _due;
++            _frame = Time.frameCount;
++            double now = Time.timeAsDouble;
++            _due = now >= _next;
++            if (_due)
++                _next = now - _next > config.PeriodSec ? now + config.PeriodSec : _next + config.PeriodSec;
++            return _due;
++        }
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSendSchedule.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSendSchedule.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee6d759fae22e97e87e0622be88b3e0319187a84
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSendSchedule.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: 4b530de1b650c86bb91884254ae55c56
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSender.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSender.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d55948058a79160b49110bab6c02d8be8f34c88
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSender.cs
+@@ -0,0 +1,187 @@
++using System;
++using System.Collections.Concurrent;
++using System.Globalization;
++using System.IO;
++using System.Net.Sockets;
++using System.Threading;
++using UnityEngine;
++
++namespace Awsim.Usecase.SimLdm
++{
++    public sealed class SendItem
++    {
++        public long Seq;
++        public int PartIndex;
++        public int CycleSize;
++        public long TExtractStartUs;
++        public long TExtractEndUs;
++        public int SimSec;
++        public uint SimNanosec;
++        public int ObjectCount;
++        public float FrameTimeMs;
++
++        public Func<byte[]> BuildPayload;
++    }
++
++    public sealed class SimLdmSender : IDisposable
++    {
++        readonly string _host;
++        readonly int _port;
++        readonly SimLdmSendLog _log;
++        readonly BlockingCollection<SendItem> _queue = new BlockingCollection<SendItem>(new ConcurrentQueue<SendItem>());
++        readonly Thread _thread;
++        TcpClient _client;
++        NetworkStream _stream;
++        DateTime _nextConnectAttemptUtc = DateTime.MinValue;
++        int _droppedCount;
++
++        public int DroppedCount => Volatile.Read(ref _droppedCount);
++
++        public SimLdmSender(string host, int port, SimLdmSendLog log, string threadName)
++        {
++            _host = host;
++            _port = port;
++            _log = log;
++            _thread = new Thread(Run) { IsBackground = true, Name = threadName };
++            _thread.Start();
++        }
++
++        public void Enqueue(SendItem item)
++        {
++            if (!_queue.IsAddingCompleted)
++                _queue.Add(item);
++        }
++
++        void Run()
++        {
++            foreach (var item in _queue.GetConsumingEnumerable())
++            {
++                if (!EnsureConnected())
++                {
++                    Interlocked.Increment(ref _droppedCount);
++                    continue;
++                }
++
++                var payload = item.BuildPayload();
++                var frame = new byte[4 + payload.Length];
++                frame[0] = (byte)(payload.Length >> 24);
++                frame[1] = (byte)(payload.Length >> 16);
++                frame[2] = (byte)(payload.Length >> 8);
++                frame[3] = (byte)payload.Length;
++                Buffer.BlockCopy(payload, 0, frame, 4, payload.Length);
++
++                long tSendUs = SimLdmClock.NowUs();
++                try
++                {
++                    _stream.Write(frame, 0, frame.Length);
++                }
++                catch (Exception e) when (e is IOException || e is SocketException || e is ObjectDisposedException)
++                {
++                    Debug.LogWarning($"[SimLdm] send failed ({_host}:{_port}): {e.Message}");
++                    CloseConnection();
++                    Interlocked.Increment(ref _droppedCount);
++                    continue;
++                }
++                _log?.Write(item, tSendUs, payload.Length);
++            }
++            CloseConnection();
++        }
++
++        bool EnsureConnected()
++        {
++            if (_client != null && _client.Connected)
++                return true;
++            if (DateTime.UtcNow < _nextConnectAttemptUtc)
++                return false;
++            try
++            {
++                _client = new TcpClient { NoDelay = true };
++                _client.Connect(_host, _port);
++                _stream = _client.GetStream();
++                return true;
++            }
++            catch (SocketException e)
++            {
++                Debug.LogWarning($"[SimLdm] connect failed ({_host}:{_port}): {e.Message}");
++                CloseConnection();
++                _nextConnectAttemptUtc = DateTime.UtcNow.AddSeconds(1);
++                return false;
++            }
++        }
++
++        void CloseConnection()
++        {
++            _stream?.Dispose();
++            _client?.Close();
++            _stream = null;
++            _client = null;
++        }
++
++        public void Dispose()
++        {
++            _queue.CompleteAdding();
++            _thread.Join(1000);
++        }
++    }
++
++    public sealed class SimLdmSendLog : IDisposable
++    {
++        const string Header = "seq,part_index,cycle_size,t_extract_start_us,t_extract_end_us,t_send_us,sim_sec,sim_nanosec,n_objects,bytes,frame_time_ms";
++
++        readonly BlockingCollection<string> _lines = new BlockingCollection<string>(new ConcurrentQueue<string>());
++        readonly StreamWriter _writer;
++        readonly Thread _thread;
++
++        public static SimLdmSendLog Open(string directory, string fileName = "awsim_send.csv")
++        {
++            if (string.IsNullOrEmpty(directory))
++                return null;
++            Directory.CreateDirectory(directory);
++            return new SimLdmSendLog(Path.Combine(directory, fileName));
++        }
++
++        SimLdmSendLog(string path)
++        {
++            _writer = new StreamWriter(path, false);
++            _writer.WriteLine(Header);
++            _thread = new Thread(Run) { IsBackground = true, Name = "SimLdmSendLog" };
++            _thread.Start();
++        }
++
++        public void Write(SendItem item, long tSendUs, int bytes)
++        {
++            if (_lines.IsAddingCompleted)
++                return;
++            _lines.Add(string.Join(",",
++                item.Seq.ToString(CultureInfo.InvariantCulture),
++                item.PartIndex.ToString(CultureInfo.InvariantCulture),
++                item.CycleSize.ToString(CultureInfo.InvariantCulture),
++                item.TExtractStartUs.ToString(CultureInfo.InvariantCulture),
++                item.TExtractEndUs.ToString(CultureInfo.InvariantCulture),
++                tSendUs.ToString(CultureInfo.InvariantCulture),
++                item.SimSec.ToString(CultureInfo.InvariantCulture),
++                item.SimNanosec.ToString(CultureInfo.InvariantCulture),
++                item.ObjectCount.ToString(CultureInfo.InvariantCulture),
++                bytes.ToString(CultureInfo.InvariantCulture),
++                item.FrameTimeMs.ToString("F3", CultureInfo.InvariantCulture)));
++        }
++
++        void Run()
++        {
++            foreach (var line in _lines.GetConsumingEnumerable())
++            {
++                _writer.WriteLine(line);
++                if (_lines.Count == 0)
++                    _writer.Flush();
++            }
++            _writer.Flush();
++            _writer.Dispose();
++        }
++
++        public void Dispose()
++        {
++            _lines.CompleteAdding();
++            _thread.Join(2000);
++        }
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSender.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSender.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa09d27c632ea8cfbbd7bd7f9a271c8bde0bed41
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmSender.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: f8aaaf098dc88bd9fa693a6aac14fba7
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmStaticVehicles.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmStaticVehicles.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1fc31ffb39516311dd6c1e5d0ab99f6552a33b7c
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmStaticVehicles.cs
+@@ -0,0 +1,112 @@
++using System.Collections.Generic;
++using System.IO;
++using System.Linq;
++using Awsim.Common;
++using Awsim.Usecase.TrafficSimulation;
++using UnityEngine;
++
++namespace Awsim.Usecase.SimLdm
++{
++    public class SimLdmStaticVehicles : MonoBehaviour
++    {
++        public const uint IdBase = 1000000;
++
++        const float GroundSearchHeight = 3f;
++        const float GroundSearchDistance = 10f;
++
++        readonly List<TrafficSimNpcVehicle> _vehicles = new List<TrafficSimNpcVehicle>();
++        readonly List<Pose> _poses = new List<Pose>();
++
++        public IReadOnlyList<TrafficSimNpcVehicle> Vehicles => _vehicles;
++
++        public void Initialize(IReadOnlyList<SimLdmStaticVehicleConfig> configs, TrafficSimulator trafficSimulator, string logDir)
++        {
++            var prefabs = trafficSimulator.NpcVehiclePrefabs.Where(e => e != null).ToList();
++            var mgrs = MgrsPosition.Instance.Mgrs.Position;
++            var placed = new SimLdmStaticVehicleLog();
++            for (int i = 0; i < configs.Count; i++)
++            {
++                var config = configs[i];
++                var prefab = prefabs.FirstOrDefault(e => e.name.StartsWith(config.Prefab));
++                if (prefab == null)
++                {
++                    Debug.LogError($"[SimLdm] static vehicle {i}: no NPC prefab named '{config.Prefab}' " +
++                                   $"(available: {string.Join(", ", prefabs.Select(e => e.name))})");
++                    continue;
++                }
++
++                var local = new Vector3((float)(config.X - mgrs.x), (float)(config.Y - mgrs.y), (float)(config.Z - mgrs.z));
++                Vector3 center = Ros2Utility.Ros2ToUnityPosition(local);
++                var rotation = Quaternion.Euler(0f, -(float)config.YawDeg, 0f);
++                var bounds = prefab.NpcVehicle.Bounds;
++                Vector3 offset = rotation * bounds.center;
++                var origin = new Vector3(center.x - offset.x, center.y, center.z - offset.z);
++                if (Physics.Raycast(origin + Vector3.up * GroundSearchHeight, Vector3.down, out var hit,
++                                    GroundSearchDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
++                    origin.y = hit.point.y;
++                else
++                    Debug.LogWarning($"[SimLdm] static vehicle {i}: no ground below {origin}; placed at the given height");
++
++                var vehicle = Instantiate(prefab, origin, rotation, transform);
++                uint id = IdBase + (uint)i;
++                vehicle.name = $"{prefab.name}_static_{id}";
++                vehicle.Initialize(id);
++                vehicle.NpcVehicle.PoseInput = new Pose(origin, rotation);
++                _vehicles.Add(vehicle);
++                _poses.Add(new Pose(origin, rotation));
++
++                Vector3 size = bounds.size;
++                placed.vehicles.Add(new SimLdmStaticVehicleRecord
++                {
++                    id = id, prefab = prefab.name, x = config.X, y = config.Y, z = origin.y + mgrs.z, yaw_deg = config.YawDeg,
++                    length = size.z, width = size.x, height = size.y,
++                });
++                Debug.Log($"[SimLdm] static vehicle {id}: {prefab.name} center=({config.X:F2}, {config.Y:F2}) " +
++                          $"yaw={config.YawDeg:F1}deg unity_origin={origin} size=({size.z:F2}, {size.x:F2}, {size.y:F2})");
++            }
++            if (!string.IsNullOrEmpty(logDir))
++            {
++                Directory.CreateDirectory(logDir);
++                File.WriteAllText(Path.Combine(logDir, "awsim_static_vehicles.json"), JsonUtility.ToJson(placed, true));
++            }
++        }
++
++        void FixedUpdate()
++        {
++            for (int i = 0; i < _vehicles.Count; i++)
++            {
++                if (_vehicles[i] == null)
++                    continue;
++                _vehicles[i].NpcVehicle.PoseInput = _poses[i];
++                _vehicles[i].OnFixedUpdate();
++            }
++        }
++
++        void Update()
++        {
++            foreach (var vehicle in _vehicles)
++                if (vehicle != null)
++                    vehicle.OnUpdate();
++        }
++    }
++
++    [System.Serializable]
++    public class SimLdmStaticVehicleRecord
++    {
++        public long id;
++        public string prefab;
++        public double x;
++        public double y;
++        public double z;
++        public double yaw_deg;
++        public float length;
++        public float width;
++        public float height;
++    }
++
++    [System.Serializable]
++    public class SimLdmStaticVehicleLog
++    {
++        public List<SimLdmStaticVehicleRecord> vehicles = new List<SimLdmStaticVehicleRecord>();
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmStaticVehicles.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmStaticVehicles.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae838d68ec9c24db3e645ffd33d62ab3b6016e95
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmStaticVehicles.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: 3b07c84aa1dfa7aa4b831cace4069b74
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmVehicleManager.cs b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmVehicleManager.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..bbf00eb59c1813a75787e43d6f39c4ac79fd73ad
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmVehicleManager.cs
+@@ -0,0 +1,270 @@
++using System.Collections.Generic;
++using System.Text;
++using Awsim.Common;
++using Awsim.Usecase.TrafficSimulation;
++using Unity.Profiling;
++using UnityEngine;
++
++namespace Awsim.Usecase.SimLdm
++{
++    [DefaultExecutionOrder(100)]
++    public class SimLdmVehicleManager : MonoBehaviour
++    {
++        class VehicleHistory
++        {
++            public float PrevSpeed;
++            public bool HasPrevSpeed;
++            public float Acceleration;
++            public string TurnSignal = "OFF";
++            public bool SeenThisStep;
++        }
++
++        SimLdmConfig _config;
++        TrafficSimulator _trafficSimulator;
++        SimLdmStaticVehicles _staticVehicles;
++        SimLdmScenarioActors _scenarioActors;
++        SimLdmSendLog _log;
++        SimLdmSender _categorySender;
++        readonly Dictionary<uint, SimLdmSender> _objectSenders = new Dictionary<uint, SimLdmSender>();
++        readonly Dictionary<uint, VehicleHistory> _history = new Dictionary<uint, VehicleHistory>();
++        readonly List<uint> _staleIds = new List<uint>();
++        readonly HashSet<uint> _idsThisCycle = new HashSet<uint>();
++        double _mgrsX;
++        double _mgrsY;
++        double _mgrsZ;
++        long _seq;
++
++        public void Initialize(SimLdmConfig config, TrafficSimulator trafficSimulator, SimLdmStaticVehicles staticVehicles,
++                               SimLdmScenarioActors scenarioActors)
++        {
++            if (config.Method != SimLdmConfig.MethodCategory && config.Method != SimLdmConfig.MethodObject)
++            {
++                Debug.LogError($"[SimLdm] unknown Method '{config.Method}'; the vehicle manager is disabled");
++                enabled = false;
++                return;
++            }
++            _config = config;
++            _trafficSimulator = trafficSimulator;
++            _staticVehicles = staticVehicles;
++            _scenarioActors = scenarioActors;
++            var mgrs = MgrsPosition.Instance.Mgrs.Position;
++            _mgrsX = mgrs.x;
++            _mgrsY = mgrs.y;
++            _mgrsZ = mgrs.z;
++            _log = SimLdmSendLog.Open(config.LogDir);
++            if (config.Method == SimLdmConfig.MethodCategory)
++                _categorySender = new SimLdmSender(config.Host, config.Port, _log, "SimLdmSender-category");
++            if (config.DisableVSync)
++            {
++                QualitySettings.vSyncCount = 0;
++                Application.targetFrameRate = -1;
++            }
++            Debug.Log($"[SimLdm] vehicle manager started: method={config.Method} send={config.SendMode} " +
++                      $"period={config.PeriodSec}s server={config.Host}:{config.Port} log={config.LogDir} " +
++                      $"range={RangeText(config.LdmRange)}");
++        }
++
++        static string RangeText(SimLdmRangeConfig range)
++        {
++            if (range == null)
++                return "all";
++            var circles = new List<string>();
++            if (range.RadiusM > 0)
++                circles.Add($"{range.RadiusM}m around ({range.CenterX:F2}, {range.CenterY:F2})");
++            if (range.Circles != null)
++                foreach (var c in range.Circles)
++                    if (c != null && c.RadiusM > 0)
++                        circles.Add($"{c.Name} {c.RadiusM}m around ({c.CenterX:F2}, {c.CenterY:F2})");
++            return circles.Count > 0 ? string.Join("; ", circles) : "all";
++        }
++
++        static readonly ProfilerMarker s_FixedUpdate = new ProfilerMarker("SimLdmVehicleManager.FixedUpdate");
++        static readonly ProfilerMarker s_LateUpdate = new ProfilerMarker("SimLdmVehicleManager.LateUpdate");
++
++        void FixedUpdate()
++        {
++            using var whole = s_FixedUpdate.Auto();
++            var states = _trafficSimulator != null ? _trafficSimulator.VehicleStates : null;
++            if (states == null)
++                return;
++            float dt = Time.fixedDeltaTime;
++            foreach (var history in _history.Values)
++                history.SeenThisStep = false;
++            foreach (var state in states)
++            {
++                if (state == null || state.ShouldDespawn || state.Vehicle == null)
++                    continue;
++                if (!_history.TryGetValue(state.Vehicle.Id, out var history))
++                {
++                    history = new VehicleHistory();
++                    _history.Add(state.Vehicle.Id, history);
++                }
++                history.Acceleration = history.HasPrevSpeed && dt > 0f ? (state.Speed - history.PrevSpeed) / dt : 0f;
++                history.PrevSpeed = state.Speed;
++                history.HasPrevSpeed = true;
++                history.TurnSignal = TurnSignalOf(state, history.TurnSignal);
++                history.SeenThisStep = true;
++            }
++            _staleIds.Clear();
++            foreach (var pair in _history)
++                if (!pair.Value.SeenThisStep)
++                    _staleIds.Add(pair.Key);
++            foreach (var id in _staleIds)
++                _history.Remove(id);
++        }
++
++        void LateUpdate()
++        {
++            using var whole = s_LateUpdate.Auto();
++            var states = _trafficSimulator != null ? _trafficSimulator.VehicleStates : null;
++            if (states == null)
++                return;
++            if (!SimLdmSendSchedule.IsDue(_config))
++                return;
++            SendCycle(states);
++        }
++
++        void SendCycle(IReadOnlyList<NpcVehicleInternalState> states)
++        {
++            if (AwsimRos2Node.GetTimeSource() == null)
++                return;
++            long tExtractStartUs = SimLdmClock.NowUs();
++            AwsimRos2Node.GetTime(out int simSec, out uint simNanosec);
++            var staticVehicles = _staticVehicles != null ? _staticVehicles.Vehicles : null;
++            var actors = _scenarioActors != null ? _scenarioActors.Actors : null;
++            var objects = new List<LdmObject>(states.Count + (staticVehicles?.Count ?? 0) + (actors?.Count ?? 0));
++            foreach (var state in states)
++            {
++                if (state == null || state.ShouldDespawn || state.Vehicle == null)
++                    continue;
++                _history.TryGetValue(state.Vehicle.Id, out var history);
++                objects.Add(ToLdmObject(state.Vehicle, state.Speed, history != null ? history.Acceleration : 0f,
++                                        history != null ? history.TurnSignal : "OFF"));
++            }
++            if (staticVehicles != null)
++                foreach (var vehicle in staticVehicles)
++                    if (vehicle != null)
++                        objects.Add(ToLdmObject(vehicle, 0f, 0f, "OFF"));
++            if (actors != null)
++                foreach (var actor in actors)
++                    if (actor.Vehicle != null)
++                        objects.Add(ToLdmObject(actor.Vehicle, actor.SpeedForLdm, actor.AccelerationForLdm, "OFF"));
++            if (_config.LdmRange != null)
++                objects.RemoveAll(o => _config.LdmRange.Excludes(o.position.x, o.position.y));
++            long tExtractEndUs = SimLdmClock.NowUs();
++            long seq = _seq++;
++            var simTime = new LdmSimTime { sec = simSec, nanosec = simNanosec };
++            float frameTimeMs = Time.unscaledDeltaTime * 1000f;
++
++            if (_config.Method == SimLdmConfig.MethodCategory)
++            {
++                var message = NewMessage(seq, 1, 0, tExtractStartUs, tExtractEndUs, simTime, objects);
++                byte[] payload = Encoding.UTF8.GetBytes(JsonUtility.ToJson(message));
++                _categorySender.Enqueue(new SendItem
++                {
++                    Seq = seq, PartIndex = 0, CycleSize = 1, TExtractStartUs = tExtractStartUs, TExtractEndUs = tExtractEndUs,
++                    SimSec = simSec, SimNanosec = simNanosec, ObjectCount = objects.Count, FrameTimeMs = frameTimeMs,
++                    BuildPayload = () => payload,
++                });
++                return;
++            }
++
++            _idsThisCycle.Clear();
++            for (int i = 0; i < objects.Count; i++)
++            {
++                var obj = objects[i];
++                uint id = (uint)obj.id;
++                _idsThisCycle.Add(id);
++                if (!_objectSenders.TryGetValue(id, out var sender))
++                {
++                    sender = new SimLdmSender(_config.Host, _config.Port, _log, $"SimLdmSender-{id}");
++                    _objectSenders.Add(id, sender);
++                }
++                var message = NewMessage(seq, objects.Count, i, tExtractStartUs, tExtractEndUs, simTime, new List<LdmObject> { obj });
++                sender.Enqueue(new SendItem
++                {
++                    Seq = seq, PartIndex = i, CycleSize = objects.Count, TExtractStartUs = tExtractStartUs, TExtractEndUs = tExtractEndUs,
++                    SimSec = simSec, SimNanosec = simNanosec, ObjectCount = 1, FrameTimeMs = frameTimeMs,
++                    BuildPayload = () => Encoding.UTF8.GetBytes(JsonUtility.ToJson(message)),
++                });
++            }
++            _staleIds.Clear();
++            foreach (var id in _objectSenders.Keys)
++                if (!_idsThisCycle.Contains(id))
++                    _staleIds.Add(id);
++            foreach (var id in _staleIds)
++            {
++                _objectSenders[id].Dispose();
++                _objectSenders.Remove(id);
++            }
++        }
++
++        LdmMessage NewMessage(long seq, int cycleSize, int partIndex, long tStartUs, long tEndUs, LdmSimTime simTime, List<LdmObject> objects)
++        {
++            return new LdmMessage
++            {
++                method = _config.Method,
++                seq = seq,
++                cycle_size = cycleSize,
++                part_index = partIndex,
++                t_extract_start_us = tStartUs,
++                t_extract_end_us = tEndUs,
++                sim_time = simTime,
++                objects = objects,
++            };
++        }
++
++        LdmObject ToLdmObject(TrafficSimNpcVehicle vehicle, float speed, float acceleration, string turnSignal)
++        {
++            var vehicleTransform = vehicle.NpcVehicle.transform;
++            var bounds = vehicle.NpcVehicle.Bounds;
++            Vector3 centerRos = Ros2Utility.UnityToRos2Position(vehicleTransform.TransformPoint(bounds.center));
++            Quaternion rotationRos = Ros2Utility.UnityToRosRotation(vehicleTransform.rotation);
++            Vector3 size = Vector3.Scale(bounds.size, vehicleTransform.lossyScale);
++            return new LdmObject
++            {
++                id = vehicle.Id,
++                label = LabelOf(vehicle.name),
++                position = new LdmVector3 { x = centerRos.x + _mgrsX, y = centerRos.y + _mgrsY, z = centerRos.z + _mgrsZ },
++                orientation = new LdmQuaternion { x = rotationRos.x, y = rotationRos.y, z = rotationRos.z, w = rotationRos.w },
++                speed = speed,
++                acceleration = acceleration,
++                dimensions = new LdmVector3 { x = size.z, y = size.x, z = size.y },
++                turn_signal = turnSignal,
++                brake_light = speed < 0.03f,
++            };
++        }
++
++        static string TurnSignalOf(NpcVehicleInternalState state, string previous)
++        {
++            if (state.FollowingLanes.Count <= 1)
++                return previous;
++            var direction = state.FollowingLanes[0].TurnDirection;
++            if (direction != TrafficLane.TurnDirectionType.Left && direction != TrafficLane.TurnDirectionType.Right)
++                direction = state.FollowingLanes[1].TurnDirection;
++            switch (direction)
++            {
++                case TrafficLane.TurnDirectionType.Left:
++                    return "LEFT";
++                case TrafficLane.TurnDirectionType.Right:
++                    return "RIGHT";
++                default:
++                    return "OFF";
++            }
++        }
++
++        static string LabelOf(string objectName)
++        {
++            return objectName.Contains("Truck") ? "TRUCK" : "CAR";
++        }
++
++        void OnDestroy()
++        {
++            _categorySender?.Dispose();
++            foreach (var sender in _objectSenders.Values)
++                sender.Dispose();
++            _objectSenders.Clear();
++            _log?.Dispose();
++        }
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmVehicleManager.cs.meta b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmVehicleManager.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..c6b76cf14671fa8a30109a1aceb997e264c9d3a9
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/SimLdm/SimLdmVehicleManager.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: 0c2345f3eb7a3d665a5597cd1bee84c5
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/NpcVehicleSimulator.cs b/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/NpcVehicleSimulator.cs
+index 68e105bbfdfc996763bd929a5fb6d335b170a2ae..b3f977b176b33adec0e4d199a0dab4d5835a7d09 100644
+--- a/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/NpcVehicleSimulator.cs
++++ b/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/NpcVehicleSimulator.cs
+@@ -14,6 +14,7 @@
+ 
+ using System;
+ using System.Collections.Generic;
++using Unity.Profiling;
+ using UnityEngine;
+ using UnityEngine.Profiling;
+ 
+@@ -29,6 +30,11 @@ namespace Awsim.Usecase.TrafficSimulation
+     /// </summary>
+     public class NpcVehicleSimulator : IDisposable
+     {
++        static readonly ProfilerMarker s_Cognition = new ProfilerMarker("NPCVehicleSimulator.Cognition");
++        static readonly ProfilerMarker s_Decision = new ProfilerMarker("NPCVehicleSimulator.Decision");
++        static readonly ProfilerMarker s_Control = new ProfilerMarker("NPCVehicleSimulator.Control");
++        static readonly ProfilerMarker s_Visualize = new ProfilerMarker("NPCVehicleSimulator.Visualize");
++
+ 
+         /// <summary>
+         /// Get NPC vehicle states that are updated in simulation steps.<br/>
+@@ -107,22 +113,22 @@ namespace Awsim.Usecase.TrafficSimulation
+         public void StepOnce(float deltaTime)
+         {
+             // Simulation steps
+-            Profiler.BeginSample("NPCVehicleSimulator.Cognition");
++            s_Cognition.Begin();
+             _cognitionStep.Execute(_vehicleStates, EgoVehicle);
+-            Profiler.EndSample();
++            s_Cognition.End();
+ 
+-            Profiler.BeginSample("NPCVehicleSimulator.Decision");
++            s_Decision.Begin();
+             _decisionStep.Execute(VehicleStates);
+-            Profiler.EndSample();
++            s_Decision.End();
+ 
+-            Profiler.BeginSample("NPCVehicleSimulator.Control");
++            s_Control.Begin();
+             _controlStep.Execute(VehicleStates, deltaTime);
+-            Profiler.EndSample();
++            s_Control.End();
+ 
+             // Visualization step
+-            Profiler.BeginSample("NPCVehicleSimulator.Visualize");
++            s_Visualize.Begin();
+             _visualizationStep.Execute(VehicleStates);
+-            Profiler.EndSample();
++            s_Visualize.End();
+         }
+ 
+         /// <summary>
+diff --git a/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/Steps/NpcVehicleCognitionStep.cs b/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/Steps/NpcVehicleCognitionStep.cs
+index 9f044aa523615f6588f806325333398f8a4c49dd..9ce453f77de5223510202f8d86652736e835832c 100644
+--- a/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/Steps/NpcVehicleCognitionStep.cs
++++ b/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/Steps/NpcVehicleCognitionStep.cs
+@@ -16,6 +16,7 @@ using System;
+ using System.Collections.Generic;
+ using Unity.Collections;
+ using Unity.Jobs;
++using Unity.Profiling;
+ using UnityEngine;
+ using UnityEngine.Profiling;
+ using Awsim.Common;
+@@ -34,6 +35,14 @@ namespace Awsim.Usecase.TrafficSimulation
+     /// </summary>
+     public class NpcVehicleCognitionStep : IDisposable
+     {
++        static readonly ProfilerMarker s_CheckNextWaypoint = new ProfilerMarker("Cognition.CheckNextWaypoint");
++        static readonly ProfilerMarker s_ReadState = new ProfilerMarker("Cognition.ReadState");
++        static readonly ProfilerMarker s_JobSchedule = new ProfilerMarker("Cognition.JobSchedule");
++        static readonly ProfilerMarker s_CheckRightOfWay = new ProfilerMarker("Cognition.CheckRightOfWay");
++        static readonly ProfilerMarker s_CheckTrafficLight = new ProfilerMarker("Cognition.CheckTrafficLight");
++        static readonly ProfilerMarker s_WaitJobs = new ProfilerMarker("Cognition.WaitJobs");
++        static readonly ProfilerMarker s_WriteState = new ProfilerMarker("Cognition.WriteState");
++
+         /// <summary>
+         /// NativeContainer compatible data of NPC vehicles for JobSystem input.
+         /// </summary>
+@@ -423,7 +432,9 @@ namespace Awsim.Usecase.TrafficSimulation
+ 
+             static private bool isCloseEachOther(NpcVehicleInternalState refState, NpcVehicleInternalState otherState)
+             {
+-                return LaneletGeometryUtility.Distance2D(refState.Vehicle.transform.position, otherState.Vehicle.transform.position) < MinimumDistanceBetweenNPCs;
++                bool close = LaneletGeometryUtility.Distance2D(refState.Vehicle.transform.position, otherState.Vehicle.transform.position) < MinimumDistanceBetweenNPCs;
++                RightOfWayCheckCounters.CountPair(close);
++                return close;
+             }
+ 
+             static private bool isYieldingDueToRules(NpcVehicleInternalState refState)
+@@ -501,6 +512,7 @@ namespace Awsim.Usecase.TrafficSimulation
+ 
+             static private bool isLeftHandRuleEnteringIntersection(NpcVehicleInternalState refState, IReadOnlyList<NpcVehicleInternalState> states)
+             {
++                RightOfWayCheckCounters.CountScan();
+                 foreach (var otherState in states)
+                 {
+                     if (!isCloseEachOther(refState, otherState))
+@@ -530,6 +542,7 @@ namespace Awsim.Usecase.TrafficSimulation
+ 
+             static private bool isLeftHandRuleOnIntersection(NpcVehicleInternalState refState, IReadOnlyList<NpcVehicleInternalState> states)
+             {
++                RightOfWayCheckCounters.CountScan();
+                 foreach (var otherState in states)
+                 {
+                     if (!isCloseEachOther(refState, otherState))
+@@ -567,6 +580,7 @@ namespace Awsim.Usecase.TrafficSimulation
+ 
+             static private bool isIntersectionBusy(NpcVehicleInternalState refState, IReadOnlyList<NpcVehicleInternalState> states)
+             {
++                RightOfWayCheckCounters.CountScan();
+                 foreach (var otherState in states)
+                 {
+                     if (!isCloseEachOther(refState, otherState))
+@@ -603,6 +617,7 @@ namespace Awsim.Usecase.TrafficSimulation
+ 
+             static private bool isSomeVehicleForcingPriority(NpcVehicleInternalState refState, IReadOnlyList<NpcVehicleInternalState> states)
+             {
++                RightOfWayCheckCounters.CountScan();
+                 foreach (var otherState in states)
+                 {
+                     if (!isCloseEachOther(refState, otherState))
+@@ -663,6 +678,7 @@ namespace Awsim.Usecase.TrafficSimulation
+                 static bool IsLaneDominatedByAny(TrafficLane lane, IReadOnlyList<NpcVehicleInternalState> states,
+                     NpcVehicleInternalState refState, bool refOnIntersection, out Transform dominatingVehicle)
+                 {
++                    RightOfWayCheckCounters.CountScan();
+                     dominatingVehicle = null;
+                     foreach (var otherState in states)
+                     {
+@@ -764,6 +780,7 @@ namespace Awsim.Usecase.TrafficSimulation
+ 
+             static private bool intersectOverall(NpcVehicleInternalState refState, NpcVehicleInternalState otherState)
+             {
++                RightOfWayCheckCounters.CountIntersect();
+                 Vector3? refStartNullable = refState.FirstIntersectionWaypoint;
+                 Vector3? otherStartNullable = otherState.FirstIntersectionWaypoint;
+                 if (refStartNullable == null || otherStartNullable == null)
+@@ -821,6 +838,7 @@ namespace Awsim.Usecase.TrafficSimulation
+ 
+             static private bool intersectNowFront(NpcVehicleInternalState refState, NpcVehicleInternalState otherState)
+             {
++                RightOfWayCheckCounters.CountIntersect();
+                 if (!refState.CurrentFollowingLane._intersectionLane || !otherState.CurrentFollowingLane._intersectionLane)
+                     return false;
+ 
+@@ -1032,15 +1050,15 @@ namespace Awsim.Usecase.TrafficSimulation
+             IReadOnlyList<NpcVehicleInternalState> states,
+             Transform egoTransform)
+         {
+-            Profiler.BeginSample("Cognition.CheckNextWaypoint");
++            s_CheckNextWaypoint.Begin();
+ 
+             new NextWaypointCheckJob
+             {
+                 States = states
+             }.Execute();
+ 
+-            Profiler.EndSample();
+-            Profiler.BeginSample("Cognition.ReadState");
++            s_CheckNextWaypoint.End();
++            s_ReadState.Begin();
+ 
+             new ReadStateJob
+             {
+@@ -1049,9 +1067,9 @@ namespace Awsim.Usecase.TrafficSimulation
+                 States = states
+             }.Execute();
+ 
+-            Profiler.EndSample();
++            s_ReadState.End();
+ 
+-            Profiler.BeginSample("Cognition.JobSchedule");
++            s_JobSchedule.Begin();
+ 
+             _obstacleCheckJobHandle =
+                 new ObstacleCheckJob
+@@ -1105,8 +1123,8 @@ namespace Awsim.Usecase.TrafficSimulation
+             // Start rest background jobs
+             JobHandle.ScheduleBatchedJobs();
+ 
+-            Profiler.EndSample();
+-            Profiler.BeginSample("Cognition.CheckRightOfWay");
++            s_JobSchedule.End();
++            s_CheckRightOfWay.Begin();
+ 
+             new RightOfWayCheckJob
+             {
+@@ -1114,16 +1132,16 @@ namespace Awsim.Usecase.TrafficSimulation
+                 States = states
+             }.Execute();
+ 
+-            Profiler.EndSample();
+-            Profiler.BeginSample("Cognition.CheckTrafficLight");
++            s_CheckRightOfWay.End();
++            s_CheckTrafficLight.Begin();
+ 
+             new TrafficLightCheckJob
+             {
+                 States = states
+             }.Execute();
+ 
+-            Profiler.EndSample();
+-            Profiler.BeginSample("Cognition.WaitJobs");
++            s_CheckTrafficLight.End();
++            s_WaitJobs.Begin();
+ 
+             _obstacleCheckJobHandle.Complete();
+             _groundCheckJobHandle.Complete();
+@@ -1132,8 +1150,8 @@ namespace Awsim.Usecase.TrafficSimulation
+             _calculateObstacleDistanceJobHandle.Complete();
+             _curveCheckJobHandle.Complete();
+ 
+-            Profiler.EndSample();
+-            Profiler.BeginSample("Cognition.WriteState");
++            s_WaitJobs.End();
++            s_WriteState.Begin();
+ 
+             new WriteStateJob
+             {
+@@ -1143,7 +1161,7 @@ namespace Awsim.Usecase.TrafficSimulation
+                 States = states
+             }.Execute();
+ 
+-            Profiler.EndSample();
++            s_WriteState.End();
+         }
+ 
+         public void ShowGizmos(IReadOnlyList<NpcVehicleInternalState> states, bool showYieldingPhase, bool showObstacleChecking)
+diff --git a/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/Steps/RightOfWayCheckCounters.cs b/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/Steps/RightOfWayCheckCounters.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..15f2fa7419aea3652da45b7bee168010e20ddadc
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/Steps/RightOfWayCheckCounters.cs
+@@ -0,0 +1,36 @@
++namespace Awsim.Usecase.TrafficSimulation
++{
++    public static class RightOfWayCheckCounters
++    {
++        public static bool Enabled;
++
++        public static long Scans;
++
++        public static long PairChecks;
++
++        public static long ClosePairs;
++
++        public static long IntersectChecks;
++
++        public static void CountScan()
++        {
++            if (Enabled)
++                Scans++;
++        }
++
++        public static void CountPair(bool close)
++        {
++            if (!Enabled)
++                return;
++            PairChecks++;
++            if (close)
++                ClosePairs++;
++        }
++
++        public static void CountIntersect()
++        {
++            if (Enabled)
++                IntersectChecks++;
++        }
++    }
++}
+diff --git a/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/Steps/RightOfWayCheckCounters.cs.meta b/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/Steps/RightOfWayCheckCounters.cs.meta
+new file mode 100644
+index 0000000000000000000000000000000000000000..fc2fe07642c87076d3f8fb7cf651294158dfa026
+--- /dev/null
++++ b/Assets/Awsim/Scripts/Usecase/TrafficSimulation/NpcVehicle/Steps/RightOfWayCheckCounters.cs.meta
+@@ -0,0 +1,2 @@
++fileFormatVersion: 2
++guid: 223f7ee2dcbcd96898de6b6d1fb3208a
+\ No newline at end of file
+diff --git a/Assets/Awsim/Scripts/Usecase/TrafficSimulation/TrafficSimulator.cs b/Assets/Awsim/Scripts/Usecase/TrafficSimulation/TrafficSimulator.cs
+index e721a2d5cf6ac6f94bbf0758a6ec6a24517609fb..e3afe4ffc4a8f4b50f98066c56d6ee8797f7e2c6 100644
+--- a/Assets/Awsim/Scripts/Usecase/TrafficSimulation/TrafficSimulator.cs
++++ b/Assets/Awsim/Scripts/Usecase/TrafficSimulation/TrafficSimulator.cs
+@@ -14,6 +14,7 @@
+ 
+ using System.Collections.Generic;
+ using System.Linq;
++using Unity.Profiling;
+ using UnityEngine;
+ using Awsim.Common;
+ 
+@@ -66,6 +67,18 @@ namespace Awsim.Usecase.TrafficSimulation
+         List<TrafficSimNpcVehicle> _trafficSimNpcVehicleList;
+ 
+         bool _isTrafficIntersectionInitialized = false;     // TODO: Consider how to reset the traffic simulator without having flags.
++        TrafficLane[] _spawnableTrafficLanesOverride;
++
++        public IReadOnlyList<NpcVehicleInternalState> VehicleStates => _npcVehicleSimulator?.VehicleStates;
++
++        public IEnumerable<TrafficSimNpcVehicle> NpcVehiclePrefabs =>
++            _randomTrafficSims.SelectMany(e => e.TrafficSimNpcVehiclePrefabs)
++                .Concat(_routeTrafficSims.SelectMany(e => e.TrafficSimNpcVehiclePrefabs));
++
++        public void OverrideRandomSpawnLanes(TrafficLane[] lanes)
++        {
++            _spawnableTrafficLanesOverride = lanes;
++        }
+ 
+         /// <summary>
+         /// Adds traffic simulator to the manager.
+@@ -114,7 +127,7 @@ namespace Awsim.Usecase.TrafficSimulation
+                 RandomTrafficSimulator randomTs = new RandomTrafficSimulator(
+                     this.gameObject,
+                     randomTrafficConf.TrafficSimNpcVehiclePrefabs,
+-                    randomTrafficConf.SpawnableTrafficLanes,
++                    _spawnableTrafficLanesOverride ?? randomTrafficConf.SpawnableTrafficLanes,
+                     _npcVehicleSimulator,
+                     randomTrafficConf.SpawnCountLimit
+                 );
+@@ -136,6 +149,11 @@ namespace Awsim.Usecase.TrafficSimulation
+             }
+         }
+ 
++        static readonly ProfilerMarker s_OnFixedUpdate = new ProfilerMarker("TrafficSimulator.OnFixedUpdate");
++        static readonly ProfilerMarker s_VehicleFixedUpdate = new ProfilerMarker("TrafficSimulator.VehicleFixedUpdate");
++        static readonly ProfilerMarker s_Spawn = new ProfilerMarker("TrafficSimulator.Spawn");
++        static readonly ProfilerMarker s_Despawn = new ProfilerMarker("TrafficSimulator.Despawn");
++
+         public void Initialize(int seed, int maxVehicleCount)
+         {
+             _seed = seed;
+@@ -146,9 +164,13 @@ namespace Awsim.Usecase.TrafficSimulation
+ 
+         public void OnFixedUpdate()
+         {
++            using var whole = s_OnFixedUpdate.Auto();
++            s_VehicleFixedUpdate.Begin();
+             foreach (var e in _trafficSimNpcVehicleList)
+                 e.OnFixedUpdate();
++            s_VehicleFixedUpdate.End();
+ 
++            s_Spawn.Begin();
+             // Manage NPC spawning with the traffic simulators
+ 
+             // Clear null elements in current list of traffic simulator
+@@ -221,9 +243,12 @@ namespace Awsim.Usecase.TrafficSimulation
+             }
+ 
+             _spawnLanes.Clear();
++            s_Spawn.End();
+             _npcVehicleSimulator.StepOnce(Time.fixedDeltaTime);
+ 
++            s_Despawn.Begin();
+             Despawn();
++            s_Despawn.End();
+         }
+ 
+         public void OnUpdate()
+diff --git a/Assets/RGLUnityPlugin/Scripts/LidarSensor.cs b/Assets/RGLUnityPlugin/Scripts/LidarSensor.cs
+index 5e37bd3b013200c6f92269af0f0a9091733aeec2..42a3cc2fcbd3b81bdbda9c6eb0354d6791fc5fa4 100644
+--- a/Assets/RGLUnityPlugin/Scripts/LidarSensor.cs
++++ b/Assets/RGLUnityPlugin/Scripts/LidarSensor.cs
+@@ -13,6 +13,7 @@
+ // limitations under the License.
+ 
+ using System.Collections.Generic;
++using Unity.Profiling;
+ using UnityEngine;
+ using UnityEngine.Serialization;
+ 
+@@ -338,8 +339,13 @@ namespace RGLUnityPlugin
+             activeSensors.Remove(this);
+         }
+ 
++        static readonly ProfilerMarker s_FixedUpdate = new ProfilerMarker("LidarSensor.FixedUpdate");
++        static readonly ProfilerMarker s_Capture = new ProfilerMarker("LidarSensor.Capture");
++        static readonly ProfilerMarker s_NotifyNewData = new ProfilerMarker("LidarSensor.NotifyNewData");
++
+         public void FixedUpdate()
+         {
++            using var whole = s_FixedUpdate.Auto();
+             // One LidarSensor triggers FixedUpdateLogic for all of active LidarSensors on the scene
+             // This is an optimization to take full advantage of asynchronous RGL graph execution
+             // First, all RGL graphs are run which enqueue the most priority graph branches (e.g., visualization for Unity) properly
+@@ -360,10 +366,12 @@ namespace RGLUnityPlugin
+                 }
+             }
+ 
++            s_NotifyNewData.Begin();
+             foreach (var idx in triggeredSensorsIndexes)
+             {
+                 activeSensors[idx].NotifyNewData();
+             }
++            s_NotifyNewData.End();
+         }
+ 
+         /// <summary>
+@@ -430,6 +438,7 @@ namespace RGLUnityPlugin
+ 
+         public void Capture()
+         {
++            using var whole = s_Capture.Auto();
+             sceneManager.DoUpdate(fixedUpdatesInCurrentFrame);
+ 
+             // Set lidar pose
+diff --git a/Assets/RGLUnityPlugin/Scripts/SceneManager.cs b/Assets/RGLUnityPlugin/Scripts/SceneManager.cs
+index 477f816610079197d420b5e493bd2fd95dbeb4ed..0ae9f292c55c4795ed78a070d4d5fe70d4c0896e 100644
+--- a/Assets/RGLUnityPlugin/Scripts/SceneManager.cs
++++ b/Assets/RGLUnityPlugin/Scripts/SceneManager.cs
+@@ -16,6 +16,7 @@ using System;
+ using System.Collections.Generic;
+ using System.IO;
+ using System.Linq;
++using Unity.Profiling;
+ using UnityEngine;
+ using UnityEngine.Assertions;
+ using UnityEngine.Profiling;
+@@ -40,6 +41,11 @@ namespace RGLUnityPlugin
+     /// </summary>
+     public class SceneManager : MonoBehaviour
+     {
++        static readonly ProfilerMarker s_FindChanges = new ProfilerMarker("Find changes and make TODO list");
++        static readonly ProfilerMarker s_RemoveDespawned = new ProfilerMarker("Remove despawned objects");
++        static readonly ProfilerMarker s_MarkSpawned = new ProfilerMarker("Mark spawned objects as updated");
++        static readonly ProfilerMarker s_UpdateTransforms = new ProfilerMarker("Update transforms and skinned meshes");
++
+         public enum MeshSource
+         {
+             OnlyColliders,
+@@ -153,7 +159,7 @@ namespace RGLUnityPlugin
+ 
+             SynchronizeSceneTime();
+ 
+-            Profiler.BeginSample("Find changes and make TODO list");
++            s_FindChanges.Begin();
+             var thisFrameGOs = new HashSet<GameObject>(FindObjectsOfType<GameObject>());
+             thisFrameGOs.RemoveWhere(IsNotActiveOrParentHasLidar);
+ 
+@@ -174,17 +180,17 @@ namespace RGLUnityPlugin
+             var toRemove = toRemoveGOs.Select((o) => uploadedRGLObjects[o]).ToArray();
+ 
+             lastFrameGameObjects = thisFrameGOs;
+-            Profiler.EndSample();
++            s_FindChanges.End();
+ 
+-            Profiler.BeginSample("Remove despawned objects");
++            s_RemoveDespawned.Begin();
+             foreach (var rglObject in toRemove)
+             {
+                 rglObject.DestroyInRGL();
+                 uploadedRGLObjects.Remove(rglObject.RepresentedGO);
+             }
+-            Profiler.EndSample();
++            s_RemoveDespawned.End();
+ 
+-            Profiler.BeginSample("Mark spawned objects as updated");
++            s_MarkSpawned.Begin();
+             foreach (var rglObject in toAdd)
+             {
+                 // Game Objects must not have duplicate representations.
+@@ -193,17 +199,17 @@ namespace RGLUnityPlugin
+ 
+                 uploadedRGLObjects.Add(rglObject.RepresentedGO, rglObject);
+             }
+-            Profiler.EndSample();
++            s_MarkSpawned.End();
+ 
+             // TODO(prybicki): This part can take up to 8ms on Shinjuku scene, two ideas to optimize it soon:
+             // - Implement batch update in RGL
+             // - Use Transform.hasChanged to filter out some objects
+-            Profiler.BeginSample("Update transforms and skinned meshes");
++            s_UpdateTransforms.Begin();
+             foreach (var gameRGLObject in uploadedRGLObjects)
+             {
+                 gameRGLObject.Value.Update();
+             }
+-            Profiler.EndSample();
++            s_UpdateTransforms.End();
+         }
+ 
+         private void SynchronizeSceneTime()

@@ -1,0 +1,33 @@
+name: eval1_add
+request: eval1_add
+evaluation: 1
+kind: load
+policy:
+  invalid: mark
+  max_retries: 3
+
+defaults:
+  repeats: 1
+  ldm_reset: true
+  sites_from: experiments/configs/scenarios/S1.json
+  awsim_seed: 33
+  rosbag: false
+  request_unit: {size_model: cpm, pad_objects: 0}
+  run:
+    measure_cycles: 1200
+    measure_wall_s: 240
+    ns3_cpus: "10,11"
+    other_cpus: "0-9,12-23"
+
+conditions:
+  - id: 1a_direct
+    link_mode: direct
+    matrix: {vehicles: [20, 100, 120, 140]}
+  - id: 1a_wifi
+    link_mode: ns3
+    ns3: {tech: wifi, site: rsu, nBg: 25, bgBytes: 600}
+    matrix: {vehicles: [20, 100, 120, 140]}
+  - id: 1a_nr
+    link_mode: ns3
+    ns3: {tech: nr, site: bs_150, nBg: 5}
+    matrix: {vehicles: [20, 100, 120, 140]}

@@ -1,0 +1,33 @@
+diff --git a/launcher/autoware_launch/autoware_launch/config/system/diagnostics/autoware-main.yaml b/launcher/autoware_launch/autoware_launch/config/system/diagnostics/autoware-main.yaml
+index 34152446..bd67a388 100644
+--- a/launcher/autoware_launch/autoware_launch/config/system/diagnostics/autoware-main.yaml
++++ b/launcher/autoware_launch/autoware_launch/config/system/diagnostics/autoware-main.yaml
+@@ -78,3 +78,4 @@ units:
+     type: diag
+     node: /adapi/node/mrm_request
+     name: delegate
++    timeout: 3.0
+diff --git a/launcher/autoware_launch/autoware_launch/config/system/diagnostics/localization.yaml b/launcher/autoware_launch/autoware_launch/config/system/diagnostics/localization.yaml
+index f6e97e70..954d91f4 100644
+--- a/launcher/autoware_launch/autoware_launch/config/system/diagnostics/localization.yaml
++++ b/launcher/autoware_launch/autoware_launch/config/system/diagnostics/localization.yaml
+@@ -16,6 +16,7 @@ units:
+     type: diag
+     node: /adapi/node/localization
+     name: state
++    timeout: 3.0
+ 
+   - path: /autoware/localization/topic_rate_check/transform
+     type: diag
+diff --git a/launcher/autoware_launch/autoware_launch/config/system/diagnostics/planning.yaml b/launcher/autoware_launch/autoware_launch/config/system/diagnostics/planning.yaml
+index ad96cacd..4f70f8b2 100644
+--- a/launcher/autoware_launch/autoware_launch/config/system/diagnostics/planning.yaml
++++ b/launcher/autoware_launch/autoware_launch/config/system/diagnostics/planning.yaml
+@@ -29,6 +29,7 @@ units:
+     type: diag
+     node: /adapi/node/routing
+     name: state
++    timeout: 3.0
+ 
+   - path: /autoware/planning/topic_rate_check/route
+     type: diag

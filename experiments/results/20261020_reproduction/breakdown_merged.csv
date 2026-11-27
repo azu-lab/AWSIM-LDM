@@ -1,0 +1,37 @@
+vehicles,segment,median_ms
+10,AWSIM → LDM server,0.135
+20,AWSIM → LDM server,0.173
+40,AWSIM → LDM server,0.244
+60,AWSIM → LDM server,0.322
+80,AWSIM → LDM server,0.383
+100,AWSIM → LDM server,0.473
+120,AWSIM → LDM server,0.538
+140,AWSIM → LDM server,0.593
+160,AWSIM → LDM server,0.804
+10,LDM server → Kafka → ksqlDB → request unit,1.829
+20,LDM server → Kafka → ksqlDB → request unit,2.247
+40,LDM server → Kafka → ksqlDB → request unit,3.093
+60,LDM server → Kafka → ksqlDB → request unit,4.117
+80,LDM server → Kafka → ksqlDB → request unit,4.791
+100,LDM server → Kafka → ksqlDB → request unit,5.841
+120,LDM server → Kafka → ksqlDB → request unit,6.342
+140,LDM server → Kafka → ksqlDB → request unit,6.899
+160,LDM server → Kafka → ksqlDB → request unit,7.978
+10,Request unit: JSON → DetectedObjects,0.511
+20,Request unit: JSON → DetectedObjects,0.742
+40,Request unit: JSON → DetectedObjects,1.348
+60,Request unit: JSON → DetectedObjects,1.996
+80,Request unit: JSON → DetectedObjects,2.64
+100,Request unit: JSON → DetectedObjects,3.252
+120,Request unit: JSON → DetectedObjects,3.852
+140,Request unit: JSON → DetectedObjects,4.394
+160,Request unit: JSON → DetectedObjects,4.887
+10,ROS 2 publish → evaluation node,0.445
+20,ROS 2 publish → evaluation node,0.532
+40,ROS 2 publish → evaluation node,0.818
+60,ROS 2 publish → evaluation node,1.046
+80,ROS 2 publish → evaluation node,1.217
+100,ROS 2 publish → evaluation node,1.457
+120,ROS 2 publish → evaluation node,1.569
+140,ROS 2 publish → evaluation node,1.6
+160,ROS 2 publish → evaluation node,1.772

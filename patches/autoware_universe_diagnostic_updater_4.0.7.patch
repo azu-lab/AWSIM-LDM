@@ -1,0 +1,168 @@
+diff --git a/perception/autoware_bevfusion/package.xml b/perception/autoware_bevfusion/package.xml
+index 1bcf178e7a..b4cc7419e1 100644
+--- a/perception/autoware_bevfusion/package.xml
++++ b/perception/autoware_bevfusion/package.xml
+@@ -14,6 +14,7 @@
+   <buildtool_depend>ament_cmake_auto</buildtool_depend>
+   <buildtool_depend>autoware_cmake</buildtool_depend>
+ 
++  <depend>diagnostic_updater</depend>
+   <depend>autoware_cuda_dependency_meta</depend>
+   <depend>autoware_cuda_utils</depend>
+   <depend>autoware_object_recognition_utils</depend>
+diff --git a/perception/autoware_compare_map_segmentation/CMakeLists.txt b/perception/autoware_compare_map_segmentation/CMakeLists.txt
+index 9ea53ba275..1e88e63662 100644
+--- a/perception/autoware_compare_map_segmentation/CMakeLists.txt
++++ b/perception/autoware_compare_map_segmentation/CMakeLists.txt
+@@ -47,6 +47,7 @@ ament_target_dependencies(${PROJECT_NAME}
+   autoware_utils
+   autoware_map_msgs
+   nav_msgs
++  diagnostic_updater
+ )
+ 
+ if(OPENMP_FOUND)
+diff --git a/perception/autoware_lidar_centerpoint/package.xml b/perception/autoware_lidar_centerpoint/package.xml
+index d9aa32583c..6ad1e6d3be 100644
+--- a/perception/autoware_lidar_centerpoint/package.xml
++++ b/perception/autoware_lidar_centerpoint/package.xml
+@@ -17,6 +17,7 @@
+   <buildtool_depend>ament_cmake_python</buildtool_depend>
+   <buildtool_depend>autoware_cmake</buildtool_depend>
+ 
++  <depend>diagnostic_updater</depend>
+   <depend>autoware_cuda_dependency_meta</depend>
+   <depend>autoware_object_recognition_utils</depend>
+   <depend>autoware_perception_msgs</depend>
+diff --git a/perception/autoware_lidar_transfusion/package.xml b/perception/autoware_lidar_transfusion/package.xml
+index db14db7f79..6e307b636f 100644
+--- a/perception/autoware_lidar_transfusion/package.xml
++++ b/perception/autoware_lidar_transfusion/package.xml
+@@ -16,6 +16,7 @@
+   <buildtool_depend>ament_cmake_auto</buildtool_depend>
+   <buildtool_depend>autoware_cmake</buildtool_depend>
+ 
++  <depend>diagnostic_updater</depend>
+   <depend>autoware_cuda_dependency_meta</depend>
+   <depend>autoware_object_recognition_utils</depend>
+   <depend>autoware_perception_msgs</depend>
+diff --git a/sensing/autoware_cuda_pointcloud_preprocessor/package.xml b/sensing/autoware_cuda_pointcloud_preprocessor/package.xml
+index 2f3e53a7e5..06256ca1ca 100644
+--- a/sensing/autoware_cuda_pointcloud_preprocessor/package.xml
++++ b/sensing/autoware_cuda_pointcloud_preprocessor/package.xml
+@@ -11,6 +11,7 @@
+   <buildtool_depend>ament_cmake_auto</buildtool_depend>
+   <buildtool_depend>autoware_cmake</buildtool_depend>
+ 
++  <depend>diagnostic_updater</depend>
+   <depend>autoware_cuda_dependency_meta</depend>
+   <depend>autoware_point_types</depend>
+   <depend>autoware_pointcloud_preprocessor</depend>
+diff --git a/sensing/autoware_pointcloud_preprocessor/CMakeLists.txt b/sensing/autoware_pointcloud_preprocessor/CMakeLists.txt
+index 47941aefff..57d7c46b97 100644
+--- a/sensing/autoware_pointcloud_preprocessor/CMakeLists.txt
++++ b/sensing/autoware_pointcloud_preprocessor/CMakeLists.txt
+@@ -84,6 +84,7 @@ ament_target_dependencies(concatenate_data
+   autoware_point_types
+   autoware_utils
+   autoware_vehicle_msgs
++  diagnostic_updater
+   managed_transform_buffer
+   pcl_conversions
+   pcl_ros
+diff --git a/system/autoware_system_monitor/include/system_monitor/cpu_monitor/cpu_monitor_base.hpp b/system/autoware_system_monitor/include/system_monitor/cpu_monitor/cpu_monitor_base.hpp
+index a9bf7f17cd..baa677a875 100644
+--- a/system/autoware_system_monitor/include/system_monitor/cpu_monitor/cpu_monitor_base.hpp
++++ b/system/autoware_system_monitor/include/system_monitor/cpu_monitor/cpu_monitor_base.hpp
+@@ -21,6 +21,7 @@
+ #define SYSTEM_MONITOR__CPU_MONITOR__CPU_MONITOR_BASE_HPP_
+ 
+ #include <diagnostic_updater/diagnostic_updater.hpp>
++#include <rclcpp/rclcpp.hpp>
+ 
+ #include <tier4_external_api_msgs/msg/cpu_status.hpp>
+ #include <tier4_external_api_msgs/msg/cpu_usage.hpp>
+diff --git a/system/autoware_system_monitor/include/system_monitor/gpu_monitor/gpu_monitor_base.hpp b/system/autoware_system_monitor/include/system_monitor/gpu_monitor/gpu_monitor_base.hpp
+index 9c4f6c7510..5d133f5129 100644
+--- a/system/autoware_system_monitor/include/system_monitor/gpu_monitor/gpu_monitor_base.hpp
++++ b/system/autoware_system_monitor/include/system_monitor/gpu_monitor/gpu_monitor_base.hpp
+@@ -21,6 +21,7 @@
+ #define SYSTEM_MONITOR__GPU_MONITOR__GPU_MONITOR_BASE_HPP_
+ 
+ #include <diagnostic_updater/diagnostic_updater.hpp>
++#include <rclcpp/rclcpp.hpp>
+ 
+ #include <climits>
+ #include <map>
+diff --git a/system/autoware_system_monitor/include/system_monitor/hdd_monitor/hdd_monitor.hpp b/system/autoware_system_monitor/include/system_monitor/hdd_monitor/hdd_monitor.hpp
+index 3648a55e9f..5f1a6a0335 100644
+--- a/system/autoware_system_monitor/include/system_monitor/hdd_monitor/hdd_monitor.hpp
++++ b/system/autoware_system_monitor/include/system_monitor/hdd_monitor/hdd_monitor.hpp
+@@ -23,6 +23,7 @@
+ #include "system_monitor/hdd_reader/hdd_reader.hpp"
+ 
+ #include <diagnostic_updater/diagnostic_updater.hpp>
++#include <rclcpp/rclcpp.hpp>
+ 
+ #include <climits>
+ #include <map>
+diff --git a/system/autoware_system_monitor/include/system_monitor/mem_monitor/mem_monitor.hpp b/system/autoware_system_monitor/include/system_monitor/mem_monitor/mem_monitor.hpp
+index 452e7bd291..0fdeb766d3 100644
+--- a/system/autoware_system_monitor/include/system_monitor/mem_monitor/mem_monitor.hpp
++++ b/system/autoware_system_monitor/include/system_monitor/mem_monitor/mem_monitor.hpp
+@@ -21,6 +21,7 @@
+ #define SYSTEM_MONITOR__MEM_MONITOR__MEM_MONITOR_HPP_
+ 
+ #include <diagnostic_updater/diagnostic_updater.hpp>
++#include <rclcpp/rclcpp.hpp>
+ 
+ #include <climits>
+ #include <map>
+diff --git a/system/autoware_system_monitor/include/system_monitor/net_monitor/net_monitor.hpp b/system/autoware_system_monitor/include/system_monitor/net_monitor/net_monitor.hpp
+index 77536c4a60..557099236d 100644
+--- a/system/autoware_system_monitor/include/system_monitor/net_monitor/net_monitor.hpp
++++ b/system/autoware_system_monitor/include/system_monitor/net_monitor/net_monitor.hpp
+@@ -24,6 +24,7 @@
+ #include "system_monitor/traffic_reader/traffic_reader_common.hpp"
+ 
+ #include <diagnostic_updater/diagnostic_updater.hpp>
++#include <rclcpp/rclcpp.hpp>
+ 
+ #include <boost/asio.hpp>
+ 
+diff --git a/system/autoware_system_monitor/include/system_monitor/ntp_monitor/ntp_monitor.hpp b/system/autoware_system_monitor/include/system_monitor/ntp_monitor/ntp_monitor.hpp
+index db264d4b7e..32a3dd445d 100644
+--- a/system/autoware_system_monitor/include/system_monitor/ntp_monitor/ntp_monitor.hpp
++++ b/system/autoware_system_monitor/include/system_monitor/ntp_monitor/ntp_monitor.hpp
+@@ -21,6 +21,7 @@
+ #define SYSTEM_MONITOR__NTP_MONITOR__NTP_MONITOR_HPP_
+ 
+ #include <diagnostic_updater/diagnostic_updater.hpp>
++#include <rclcpp/rclcpp.hpp>
+ 
+ #include <climits>
+ #include <map>
+diff --git a/system/autoware_system_monitor/include/system_monitor/process_monitor/diag_task.hpp b/system/autoware_system_monitor/include/system_monitor/process_monitor/diag_task.hpp
+index 06e5f2e3dc..09c1e60f53 100644
+--- a/system/autoware_system_monitor/include/system_monitor/process_monitor/diag_task.hpp
++++ b/system/autoware_system_monitor/include/system_monitor/process_monitor/diag_task.hpp
+@@ -21,6 +21,7 @@
+ #define SYSTEM_MONITOR__PROCESS_MONITOR__DIAG_TASK_HPP_
+ 
+ #include <diagnostic_updater/diagnostic_updater.hpp>
++#include <rclcpp/rclcpp.hpp>
+ 
+ #include <string>
+ 
+diff --git a/system/autoware_system_monitor/include/system_monitor/voltage_monitor/voltage_monitor.hpp b/system/autoware_system_monitor/include/system_monitor/voltage_monitor/voltage_monitor.hpp
+index 353755b3c8..aa7cd9d6cb 100644
+--- a/system/autoware_system_monitor/include/system_monitor/voltage_monitor/voltage_monitor.hpp
++++ b/system/autoware_system_monitor/include/system_monitor/voltage_monitor/voltage_monitor.hpp
+@@ -21,6 +21,7 @@
+ #define SYSTEM_MONITOR__VOLTAGE_MONITOR__VOLTAGE_MONITOR_HPP_
+ 
+ #include <diagnostic_updater/diagnostic_updater.hpp>
++#include <rclcpp/rclcpp.hpp>
+ 
+ #include <climits>
+ #include <regex>

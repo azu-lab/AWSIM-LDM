@@ -1,0 +1,20 @@
+# External software and data placed in the workspace (see README.md)
+/AWSIM_v2/
+/autoware/
+/autoware_data/
+/map/
+/ns-3/
+/confluent/
+/.venv/
+
+# Raw measurement data and the lock file created during measurements
+/experiments/raw/
+/experiments/LOCK
+
+# Build outputs
+/ros2_ws/build/
+/ros2_ws/install/
+/ros2_ws/log/
+__pycache__/
+*.pyc
+.pytest_cache/

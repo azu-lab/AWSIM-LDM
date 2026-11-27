@@ -1,0 +1,98 @@
+name: eval3
+request: eval3
+evaluation: 3
+kind: scenario
+policy:
+  invalid: retry
+  max_retries: 3
+judge: eval_metrics:judge_run
+
+defaults:
+  repeats: 3
+  link_mode: direct
+  ldm_reset: true
+  lidar_model: centerpoint/centerpoint
+  request_unit: {size_model: cpm, pad_objects: 80}
+  run: {ns3_cpus: "10,11", other_cpus: "0-9,12-23"}
+
+conditions:
+  - id: S1_onboard
+    scenario: experiments/configs/scenarios/S1.json
+    perception: onboard
+  - id: S1_fused_direct
+    scenario: experiments/configs/scenarios/S1.json
+    perception: fused
+  - id: S1_fused_wifi
+    scenario: experiments/configs/scenarios/S1.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: wifi, site: rsu, nBg: 25, bgBytes: 600}
+  - id: S1_fused_nr
+    scenario: experiments/configs/scenarios/S1.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: nr, site: bs_150, nBg: 5, bgBytes: 300}
+  - id: S1_fused_wifi_heavy
+    scenario: experiments/configs/scenarios/S1.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: wifi, site: rsu, nBg: 25, bgRate: 20, bgBytes: 1200}
+  - id: S1_fused_nr_heavy
+    scenario: experiments/configs/scenarios/S1.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: nr, site: bs_400, nBg: 2, bgBytes: 1250, bgRate: 4000, bgJitterMs: 0.1}
+
+  - id: S2_onboard
+    scenario: experiments/configs/scenarios/S2.json
+    perception: onboard
+  - id: S2_fused_direct
+    scenario: experiments/configs/scenarios/S2.json
+    perception: fused
+  - id: S2_fused_wifi
+    scenario: experiments/configs/scenarios/S2.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: wifi, site: rsu, nBg: 25, bgBytes: 600}
+  - id: S2_fused_nr
+    scenario: experiments/configs/scenarios/S2.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: nr, site: bs_150, nBg: 5, bgBytes: 300}
+  - id: S2_fused_wifi_heavy
+    scenario: experiments/configs/scenarios/S2.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: wifi, site: rsu, nBg: 25, bgRate: 20, bgBytes: 1200}
+  - id: S2_fused_nr_heavy
+    scenario: experiments/configs/scenarios/S2.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: nr, site: bs_400, nBg: 2, bgBytes: 1250, bgRate: 4000, bgJitterMs: 0.1}
+
+  - id: S3_onboard
+    scenario: experiments/configs/scenarios/S3.json
+    perception: onboard
+  - id: S3_fused_direct
+    scenario: experiments/configs/scenarios/S3.json
+    perception: fused
+  - id: S3_fused_wifi
+    scenario: experiments/configs/scenarios/S3.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: wifi, site: rsu, nBg: 25, bgBytes: 600}
+  - id: S3_fused_nr
+    scenario: experiments/configs/scenarios/S3.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: nr, site: bs_150, nBg: 5, bgBytes: 300}
+  - id: S3_fused_wifi_heavy
+    scenario: experiments/configs/scenarios/S3.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: wifi, site: rsu, nBg: 25, bgRate: 20, bgBytes: 1200}
+  - id: S3_fused_nr_heavy
+    scenario: experiments/configs/scenarios/S3.json
+    perception: fused
+    link_mode: ns3
+    ns3: {tech: nr, site: bs_400, nBg: 2, bgBytes: 1250, bgRate: 4000, bgJitterMs: 0.1}
